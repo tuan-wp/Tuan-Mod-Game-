@@ -1,0 +1,597 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local LP = Players.LocalPlayer
+
+local State = {
+    Speed = false, SpeedValue = 50,
+    DoorESP = false,
+    KeyESP = false,
+    AutoFly = false,
+    SeekEscape = false,
+    AutoSit = false,
+    SafeY = 5,
+    DangerDist = 300,
+    FlySpeed = 150,
+    SeekHeight = 80,
+    SitRadius = 80,
+    MenuOpen = true,
+}
+
+-- ================= UI =================
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "TUAN MOD GAME"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = game:GetService("CoreGui")
+
+local ToggleBtn = Instance.new("TextButton")
+ToggleBtn.Size = UDim2.new(0, 40, 0, 40)
+ToggleBtn.Position = UDim2.new(0, 20, 0, 20)
+ToggleBtn.BackgroundColor3 = Color3.fromRGB(35, 35, 45)
+ToggleBtn.BorderSizePixel = 0
+ToggleBtn.Text = "≡"
+ToggleBtn.TextColor3 = Color3.fromRGB(120, 255, 140)
+ToggleBtn.Font = Enum.Font.GothamBold
+ToggleBtn.TextSize = 20
+ToggleBtn.Parent = ScreenGui
+Instance.new("UICorner", ToggleBtn).CornerRadius = UDim.new(0, 8)
+
+local Main = Instance.new("Frame")
+Main.Size = UDim2.new(0, 290, 0, 420)
+Main.Position = UDim2.new(0, 20, 0, 70)
+Main.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+Main.BorderSizePixel = 0
+Main.Active = true
+Main.Draggable = true
+Main.Parent = ScreenGui
+Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 8)
+
+local function setMenu(open) State.MenuOpen = open; Main.Visible = open end
+ToggleBtn.MouseButton1Click:Connect(function() setMenu(not State.MenuOpen) end)
+UserInputService.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    if input.KeyCode == Enum.KeyCode.RightShift then setMenu(not State.MenuOpen) end
+end)
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, 0, 0, 32)
+Title.BackgroundColor3 = Color3.fromRGB(35, 35, 45)
+Title.BorderSizePixel = 0
+Title.Text = "TUAN MOD GAME"
+Title.TextColor3 = Color3.fromRGB(220, 220, 230)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 14
+Title.Parent = Main
+
+-- ===== SCROLL FRAME =====
+local Scroll = Instance.new("ScrollingFrame")
+Scroll.Size = UDim2.new(1, 0, 1, -32)
+Scroll.Position = UDim2.new(0, 0, 0, 32)
+Scroll.BackgroundTransparency = 1
+Scroll.BorderSizePixel = 0
+Scroll.ScrollBarThickness = 6
+Scroll.ScrollBarImageColor3 = Color3.fromRGB(80, 200, 120)
+Scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+Scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+Scroll.ScrollingDirection = Enum.ScrollingDirection.Y
+Scroll.Parent = Main
+
+local UIList = Instance.new("UIListLayout")
+UIList.Padding = UDim.new(0, 6)
+UIList.SortOrder = Enum.SortOrder.LayoutOrder
+UIList.Parent = Scroll
+
+local UIPad = Instance.new("UIPadding")
+UIPad.PaddingTop = UDim.new(0, 6)
+UIPad.PaddingBottom = UDim.new(0, 6)
+UIPad.PaddingLeft = UDim.new(0, 6)
+UIPad.PaddingRight = UDim.new(0, 6)
+UIPad.Parent = Scroll
+
+local layoutOrder = 0
+local function nextOrder() layoutOrder = layoutOrder + 1 return layoutOrder end
+
+local function makeToggle(name, callback)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, 0, 0, 32)
+    btn.LayoutOrder = nextOrder()
+    btn.BackgroundColor3 = Color3.fromRGB(45, 45, 55)
+    btn.BorderSizePixel = 0
+    btn.Text = name .. "  [OFF]"
+    btn.TextColor3 = Color3.fromRGB(200, 200, 210)
+    btn.Font = Enum.Font.Gotham
+    btn.TextSize = 13
+    btn.AutoButtonColor = false
+    btn.Parent = Scroll
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+    local on = false
+    btn.MouseButton1Click:Connect(function()
+        on = not on
+        btn.Text = name .. (on and "  [ON]" or "  [OFF]")
+        btn.BackgroundColor3 = on and Color3.fromRGB(70, 130, 90) or Color3.fromRGB(45, 45, 55)
+        callback(on)
+    end)
+    return btn
+end
+
+local function makeLabel(text, height)
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, 0, 0, height or 24)
+    lbl.LayoutOrder = nextOrder()
+    lbl.BackgroundTransparency = 1
+    lbl.Text = text
+    lbl.TextColor3 = Color3.fromRGB(160, 160, 175)
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextSize = 11
+    lbl.TextWrapped = true
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = Scroll
+    return lbl
+end
+
+-- ================= SPEED =================
+local speedConn
+makeToggle("Speed Hack", function(on)
+    State.Speed = on
+    if on then
+        speedConn = RunService.Heartbeat:Connect(function()
+            local c = LP.Character
+            if c and State.Speed then
+                local h = c:FindFirstChildOfClass("Humanoid")
+                if h then h.WalkSpeed = State.SpeedValue end
+            end
+        end)
+    else
+        if speedConn then speedConn:Disconnect() end
+        local h = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+        if h then h.WalkSpeed = 16 end
+    end
+end)
+
+local speedBox = Instance.new("TextBox")
+speedBox.Size = UDim2.new(1, 0, 0, 26)
+speedBox.LayoutOrder = nextOrder()
+speedBox.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
+speedBox.BorderSizePixel = 0
+speedBox.Text = "50"
+speedBox.PlaceholderText = "Speed value"
+speedBox.TextColor3 = Color3.fromRGB(200, 200, 210)
+speedBox.Font = Enum.Font.Gotham
+speedBox.TextSize = 12
+speedBox.Parent = Scroll
+Instance.new("UICorner", speedBox).CornerRadius = UDim.new(0, 6)
+speedBox.FocusLost:Connect(function()
+    local n = tonumber(speedBox.Text); if n then State.SpeedValue = n end
+end)
+
+-- ================= ADORN =================
+local adornFolder = Instance.new("Folder", game:GetService("CoreGui"))
+adornFolder.Name = "DoorAdorn"
+local keyLabelFolder = Instance.new("Folder", game:GetService("CoreGui"))
+keyLabelFolder.Name = "KeyLabels"
+
+local function boxPart(part, color, name)
+    if not part then return end
+    for _, ad in ipairs(adornFolder:GetChildren()) do
+        if ad.Adornee == part and ad.Name == name then return end
+    end
+    local box = Instance.new("BoxHandleAdornment")
+    box.Name = name
+    box.Adornee = part
+    box.AlwaysOnTop = true
+    box.ZIndex = 5
+    box.Size = part.Size + Vector3.new(0.5, 0.5, 0.5)
+    box.Color3 = color
+    box.Transparency = 0.35
+    box.Parent = adornFolder
+end
+
+-- ================= DOOR ESP =================
+local taggedDoors = {}
+local BLACKLIST = { "hide","cabinet","wardrobe","closet","locker","drawer","chest","shelf","window","vent" }
+local function isBlacklisted(n) for _, w in ipairs(BLACKLIST) do if n:find(w) then return true end end return false end
+local function isCorrectDoor(part)
+    local n = part.Name:lower()
+    local pn = part.Parent and part.Parent.Name:lower() or ""
+    local pnn = part.Parent and part.Parent.Parent and part.Parent.Parent.Name:lower() or ""
+    if isBlacklisted(n) or isBlacklisted(pn) or isBlacklisted(pnn) then return false end
+    if not (n:find("door") or pn:find("door") or n:find("exit") or pn:find("exit")) then return false end
+    if n:find("exit") or n:find("next") or pn:find("exit") or pn:find("next") or pnn:find("exit") or pnn:find("next") then return true end
+    if part:GetAttribute("IsExit") == true or part:GetAttribute("Exit") == true then return true end
+    return false
+end
+local function scanDoors()
+    for _, o in ipairs(workspace:GetDescendants()) do
+        if o:IsA("BasePart") and not taggedDoors[o] and isCorrectDoor(o) then
+            taggedDoors[o] = true
+            boxPart(o, Color3.fromRGB(80, 255, 120), "__doorBox")
+        end
+    end
+end
+makeToggle("ESP Cửa", function(on)
+    State.DoorESP = on
+    if on then scanDoors() else
+        for part in pairs(taggedDoors) do
+            for _, ad in ipairs(adornFolder:GetChildren()) do
+                if ad.Adornee == part and ad.Name == "__doorBox" then ad:Destroy() end
+            end
+            taggedDoors[part] = nil
+        end
+    end
+end)
+workspace.DescendantAdded:Connect(function(o)
+    if State.DoorESP and o:IsA("BasePart") and not taggedDoors[o] and isCorrectDoor(o) then
+        taggedDoors[o] = true
+        boxPart(o, Color3.fromRGB(80, 255, 120), "__doorBox")
+    end
+end)
+
+-- ================= KEY ESP (chỉ chữ "Key") =================
+local taggedKeys = {}
+local function isKey(part)
+    local n = part.Name
+    if n:match("^[Kk]ey$") then return true end
+    if n:match("[Kk]ey[%u%d]") then return true end
+    if n:match("[%u%d][Kk]ey$") then return true end
+    if n:match("^[Kk]ey[Ii]tem$") then return true end
+    return false
+end
+local function labelKey(part)
+    if not part or taggedKeys[part] then return end
+    taggedKeys[part] = true
+    local bb = Instance.new("BillboardGui")
+    bb.Name = "__keyLabel"
+    bb.Adornee = part
+    bb.Size = UDim2.new(0, 80, 0, 30)
+    bb.StudsOffset = Vector3.new(0, 2, 0)
+    bb.AlwaysOnTop = true
+    bb.Parent = keyLabelFolder
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, 0, 1, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = "Key"
+    lbl.TextColor3 = Color3.fromRGB(255, 215, 0)
+    lbl.TextStrokeTransparency = 0
+    lbl.Font = Enum.Font.GothamBold
+    lbl.TextSize = 14
+    lbl.Parent = bb
+end
+local function scanKeys()
+    for _, o in ipairs(workspace:GetDescendants()) do
+        if o:IsA("BasePart") and not taggedKeys[o] and isKey(o) then
+            labelKey(o)
+        end
+        if o:IsA("Model") then
+            for _, d in ipairs(o:GetDescendants()) do
+                if d:IsA("BasePart") and not taggedKeys[d] and isKey(d) then
+                    labelKey(d)
+                end
+            end
+        end
+    end
+end
+makeToggle("ESP Chìa Khoá", function(on)
+    State.KeyESP = on
+    if on then scanKeys() else
+        for part in pairs(taggedKeys) do
+            for _, lb in ipairs(keyLabelFolder:GetChildren()) do
+                if lb.Adornee == part then lb:Destroy() end
+            end
+            taggedKeys[part] = nil
+        end
+    end
+end)
+workspace.DescendantAdded:Connect(function(o)
+    if not State.KeyESP then return end
+    if o:IsA("BasePart") and not taggedKeys[o] and isKey(o) then
+        labelKey(o)
+    end
+end)
+
+-- ================= NOCLIP =================
+local noclipOn = false
+local noclipConn = nil
+local function setNoclip(on)
+    if noclipOn == on then return end
+    noclipOn = on
+    if on then
+        noclipConn = RunService.Stepped:Connect(function()
+            local c = LP.Character
+            if not c then return end
+            for _, p in ipairs(c:GetDescendants()) do
+                if p:IsA("BasePart") then p.CanCollide = false end
+            end
+        end)
+    else
+        if noclipConn then noclipConn:Disconnect() end
+        local c = LP.Character
+        if c then
+            for _, p in ipairs(c:GetDescendants()) do
+                if p:IsA("BasePart") then p.CanCollide = true end
+            end
+        end
+    end
+end
+
+-- ================= AUTOFLY (Rush/Ambush → nóc) =================
+local flyConn, flying = nil, false
+local alignPos, alignOri, attach0 = nil, nil, nil
+local roofLocked, roofX, roofY, roofZ = false, nil, nil, nil
+
+local function setupAlign(hrp)
+    if alignPos and alignPos.Parent == hrp then return end
+    if alignPos then alignPos:Destroy() end
+    if alignOri then alignOri:Destroy() end
+    if attach0 then attach0:Destroy() end
+    attach0 = Instance.new("Attachment") attach0.Parent = hrp
+    alignPos = Instance.new("AlignPosition")
+    alignPos.Mode = Enum.PositionAlignmentMode.OneAttachment
+    alignPos.Attachment0 = attach0
+    alignPos.MaxForce = math.huge
+    alignPos.MaxVelocity = math.huge
+    alignPos.Responsiveness = 300
+    alignPos.ApplyAtCenterOfMass = true
+    alignPos.Parent = hrp
+    alignOri = Instance.new("AlignOrientation")
+    alignOri.Mode = Enum.OrientationAlignmentMode.OneAttachment
+    alignOri.Attachment0 = attach0
+    alignOri.MaxTorque = math.huge
+    alignOri.MaxAngularVelocity = math.huge
+    alignOri.Responsiveness = 300
+    alignOri.Parent = hrp
+end
+
+local function clearAlign()
+    if alignPos then alignPos:Destroy() alignPos = nil end
+    if alignOri then alignOri:Destroy() alignOri = nil end
+    if attach0 then attach0:Destroy() attach0 = nil end
+    roofLocked = false; roofX, roofY, roofZ = nil, nil, nil
+end
+
+local function setFlying(on)
+    flying = on
+    local c = LP.Character
+    local h = c and c:FindFirstChildOfClass("Humanoid")
+    if h then h.PlatformStand = on end
+end
+
+local function isOtherDangerNear(hrp)
+    for _, o in ipairs(workspace:GetDescendants()) do
+        if o:IsA("Model") then
+            local n = o.Name:lower()
+            if n:find("rush") or n:find("ambush") or n:find("screech") or n:find("halt") or n:find("figure") then
+                local p = o.PrimaryPart or o:FindFirstChildWhichIsA("BasePart")
+                if p and (hrp.Position - p.Position).Magnitude < State.DangerDist then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
+makeToggle("AutoFly (Rush/Ambush)", function(on)
+    State.AutoFly = on
+    if on then
+        flyConn = RunService.Heartbeat:Connect(function()
+            local c = LP.Character
+            if not c then return end
+            local hrp = c:FindFirstChild("HumanoidRootPart")
+            if not hrp then return end
+            setupAlign(hrp)
+
+            local danger = isOtherDangerNear(hrp)
+            if danger then
+                if not flying then setFlying(true) end
+                setNoclip(true)
+                if not roofLocked then
+                    roofX = hrp.Position.X; roofZ = hrp.Position.Z
+                    roofY = hrp.Position.Y + 70
+                    roofLocked = true
+                end
+                alignPos.Position = Vector3.new(roofX, roofY, roofZ)
+            else
+                if roofLocked then roofLocked = false end
+                if hrp.Position.Y > State.SafeY + 2 then
+                    setNoclip(true)
+                    alignPos.Position = Vector3.new(hrp.Position.X, State.SafeY, hrp.Position.Z)
+                else
+                    if flying then setFlying(false) end
+                    setNoclip(false)
+                    alignPos.Position = Vector3.new(hrp.Position.X, State.SafeY, hrp.Position.Z)
+                end
+            end
+        end)
+    else
+        if flyConn then flyConn:Disconnect() end
+        setFlying(false)
+        setNoclip(false)
+        clearAlign()
+    end
+end)
+
+-- ================= AUTO SEEK (bay tới cửa cuối + xuyên tường) =================
+local seekConn = nil
+local seekAlignPos, seekAlignOri, seekAttach = nil, nil, nil
+local seekFlying = false
+local finalExitTarget = nil
+
+local function setupSeekAlign(hrp)
+    if seekAlignPos and seekAlignPos.Parent == hrp then return end
+    if seekAlignPos then seekAlignPos:Destroy() end
+    if seekAlignOri then seekAlignOri:Destroy() end
+    if seekAttach then seekAttach:Destroy() end
+    seekAttach = Instance.new("Attachment") seekAttach.Parent = hrp
+    seekAlignPos = Instance.new("AlignPosition")
+    seekAlignPos.Mode = Enum.PositionAlignmentMode.OneAttachment
+    seekAlignPos.Attachment0 = seekAttach
+    seekAlignPos.MaxForce = math.huge
+    seekAlignPos.MaxVelocity = math.huge
+    seekAlignPos.Responsiveness = 400
+    seekAlignPos.ApplyAtCenterOfMass = true
+    seekAlignPos.Parent = hrp
+    seekAlignOri = Instance.new("AlignOrientation")
+    seekAlignOri.Mode = Enum.OrientationAlignmentMode.OneAttachment
+    seekAlignOri.Attachment0 = seekAttach
+    seekAlignOri.MaxTorque = math.huge
+    seekAlignOri.MaxAngularVelocity = math.huge
+    seekAlignOri.Responsiveness = 400
+    seekAlignOri.Parent = hrp
+end
+
+local function clearSeekAlign()
+    if seekAlignPos then seekAlignPos:Destroy() seekAlignPos = nil end
+    if seekAlignOri then seekAlignOri:Destroy() seekAlignOri = nil end
+    if seekAttach then seekAttach:Destroy() seekAttach = nil end
+    seekFlying = false
+    finalExitTarget = nil
+end
+
+local function findFinalExit(hrp)
+    local best, bestDist = nil, 0
+    for _, o in ipairs(workspace:GetDescendants()) do
+        if o:IsA("BasePart") or o:IsA("Model") then
+            local n = o.Name:lower()
+            local pn = o.Parent and o.Parent.Name:lower() or ""
+            local pnn = o.Parent and o.Parent.Parent and o.Parent.Parent.Name:lower() or ""
+            if n:find("exit") or pn:find("exit") or pnn:find("exit") or n:find("next") or pn:find("next") then
+                local p = o:IsA("BasePart") and o or o.PrimaryPart or (o:IsA("Model") and o:FindFirstChildWhichIsA("BasePart"))
+                if p then
+                    local d = (hrp.Position - p.Position).Magnitude
+                    if d > bestDist then bestDist, best = d, p end
+                end
+            end
+        end
+    end
+    return best, bestDist
+end
+
+local function isSeekNear(hrp)
+    for _, o in ipairs(workspace:GetDescendants()) do
+        if o:IsA("Model") and o.Name:lower():find("seek") then
+            local p = o.PrimaryPart or o:FindFirstChildWhichIsA("BasePart")
+            if p and (hrp.Position - p.Position).Magnitude < State.DangerDist then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+makeToggle("Auto Seek (cửa cuối + xuyên tường)", function(on)
+    State.SeekEscape = on
+    if on then
+        seekConn = RunService.Heartbeat:Connect(function()
+            local c = LP.Character
+            if not c then return end
+            local hrp = c:FindFirstChild("HumanoidRootPart")
+            if not hrp then return end
+
+            local seekNear = isSeekNear(hrp)
+            if seekNear then
+                if not seekFlying then
+                    seekFlying = true
+                    setFlying(true)
+                    setNoclip(true)
+                    setupSeekAlign(hrp)
+                end
+                if not finalExitTarget or not finalExitTarget.Parent then
+                    finalExitTarget = findFinalExit(hrp)
+                end
+                if finalExitTarget and finalExitTarget.Parent then
+                    local exitPos = finalExitTarget.Position
+                    seekAlignPos.Position = Vector3.new(exitPos.X, exitPos.Y + 3, exitPos.Z)
+                else
+                    seekAlignPos.Position = Vector3.new(hrp.Position.X, hrp.Position.Y + State.SeekHeight, hrp.Position.Z)
+                end
+            else
+                if seekFlying then
+                    seekFlying = false
+                    finalExitTarget = nil
+                    setFlying(false)
+                    setNoclip(false)
+                    clearSeekAlign()
+                end
+            end
+        end)
+    else
+        if seekConn then seekConn:Disconnect() seekConn = nil end
+        setFlying(false)
+        setNoclip(false)
+        clearSeekAlign()
+    end
+end)
+
+-- ================= AUTOSIT =================
+local sitTask = nil
+local function getChar()
+    local c = LP.Character
+    if not c then return nil end
+    return c, c:FindFirstChild("HumanoidRootPart"), c:FindFirstChildOfClass("Humanoid")
+end
+
+local function findNearestSeat(hrp, radius)
+    local best, bestDist = nil, radius
+    for _, o in ipairs(workspace:GetDescendants()) do
+        local seat = nil
+        if o:IsA("Seat") or o:IsA("VehicleSeat") then
+            seat = o
+        elseif o:IsA("Model") then
+            local n = o.Name:lower()
+            if n:find("hide") or n:find("wardrobe") or n:find("closet") or n:find("bed") or n:find("locker") or n:find("cabinet") then
+                seat = o:FindFirstChildWhichIsA("Seat") or o:FindFirstChildWhichIsA("VehicleSeat")
+            end
+        end
+        if seat then
+            local d = (hrp.Position - seat.Position).Magnitude
+            if d < bestDist then bestDist, best = d, seat end
+        end
+    end
+    return best, bestDist
+end
+
+local function teleportIntoSeat(seat)
+    local c, hrp, h = getChar()
+    if not c or not hrp or not h then return end
+    h.WalkSpeed = 0
+    h.JumpPower = 0
+    hrp.Velocity = Vector3.zero
+    hrp.AssemblyLinearVelocity = Vector3.zero
+
+    local targetSeat = seat
+    if seat:IsA("Model") then
+        targetSeat = seat:FindFirstChildWhichIsA("Seat") or seat:FindFirstChildWhichIsA("VehicleSeat")
+    end
+
+    if targetSeat and (targetSeat:IsA("Seat") or targetSeat:IsA("VehicleSeat")) then
+        hrp.CFrame = targetSeat.CFrame * CFrame.new(0, 1.5, 0)
+        pcall(function() targetSeat:Sit(h) end)
+    else
+        hrp.CFrame = CFrame.new(seat.Position + Vector3.new(0, 3, 0))
+    end
+    h.Sit = true
+end
+
+makeToggle("AutoSit (teleport)", function(on)
+    State.AutoSit = on
+    if on then
+        sitTask = task.spawn(function()
+            while State.AutoSit do
+                local c, hrp, h = getChar()
+                if c and hrp and h and not h.Sit then
+                    local seat = findNearestSeat(hrp, State.SitRadius)
+                    if seat then teleportIntoSeat(seat) end
+                end
+                task.wait(0.3)
+            end
+        end)
+    else
+        if sitTask then task.cancel(sitTask) sitTask = nil end
+        local c, _, h = getChar()
+        if h then h.Sit = false; h.WalkSpeed = 16; h.JumpPower = 50 end
+    end
+end)
+
+-- ================= INFO =================
+makeLabel("HACK BUY TUAN MOD GAME", 40)
