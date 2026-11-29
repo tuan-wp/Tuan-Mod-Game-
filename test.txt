@@ -279,7 +279,7 @@ makeToggle("ESP Chìa Khoá", function(on)
     end
 end)
 
--- ================= AUTOFLY (Bay Y+50, đợi 10s tự xuống) =================
+-- ================= AUTOFLY (Bay Y+60, đợi 10s tự xuống) =================
 local flyConn = nil
 local flying = false
 local flyTimer = 0
@@ -325,8 +325,8 @@ makeToggle("Auto Né (Rush/Ambush)", function(on)
                     originPos = hrp.Position
                     hrp.Anchored = true
                 end
-                -- Bay lên Y + 50
-                hrp.CFrame = CFrame.new(Vector3.new(originPos.X, originPos.Y + 50, originPos.Z))
+                -- Bay lên Y + 60
+                hrp.CFrame = CFrame.new(Vector3.new(originPos.X, originPos.Y + 60, originPos.Z))
             else
                 if flying then
                     -- Nếu không còn nguy hiểm, đợi đủ 10s thì bay xuống
@@ -357,6 +357,7 @@ makeToggle("Auto Né (Rush/Ambush)", function(on)
         originPos = nil
     end
 end)
+
 
 -- ================= AUTO SEEK =================
 local seekConn = nil
