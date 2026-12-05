@@ -19,7 +19,7 @@ local DANGER_NAMES  = { RushMoving = true, AmbushMoving = true }
 local AFTER_GONE_AMBUSH = 7 -- Ambush quay lại nhiều lần, chờ lâu hơn sau khi nó biến mất
 
 --================= STATE =================--
-local S = { Fullbright = false, DoorESP = false, KeyESP = false, AntiDanger = false, Speed = false, Seek = false, HideFirst = false, AntiEnt = false, LeverESP = false, BookESP = false, FigureESP = false, AutoCode = false, Notify = false, ItemESP = false, FuseESP = false, LowGfx = false, PlayerESP = false, FastDoor = false, AutoSeek = false, EntityESP = false, AntiMine = false, MineESP = false, MineAuto = false, GiggleESP = false, AutoSeekMines = false, GrumbleESP = false, ThirdPerson = false, AntiSeekWall = false, RemoveSeekTrig = false, AnchorPress = false, SeekPath = false, EyePath = false, AutoMinecart = false, AntiSeek = false, NoFall = false }
+local S = { Fullbright = false, DoorESP = false, KeyESP = false, AntiDanger = false, Speed = false, Seek = false, HideFirst = false, AntiEnt = false, LeverESP = false, BookESP = false, FigureESP = false, AutoCode = false, Notify = false, ItemESP = false, FuseESP = false, LowGfx = false, PlayerESP = false, FastDoor = false, AutoSeek = false, EntityESP = false, AntiMine = false, MineESP = false, MineAuto = false, GiggleESP = false, AutoSeekMines = false, GrumbleESP = false, ThirdPerson = false, AnchorPress = false, SeekPath = false, EyePath = false, AutoMinecart = false, AntiSeek = false, NoFall = false }
 local MX = { keys = setmetatable({}, { __mode = "k" }), cd = setmetatable({}, { __mode = "k" }) }
 -- Số cửa thật: tầng 2 (The Mines) đánh số phòng lại từ đầu nên tên phòng chỉ là 0,1,2... trong khi cửa hiển thị là 100,101,...
 MX.floorOffset = function()
@@ -149,6 +149,7 @@ local function makePage()
 end
 
 local pageMain, pageEsp, pageTools, pageMines = makePage(), makePage(), makePage(), makePage()
+MX.pageAnti = makePage()
 pageEsp.Visible = false
 pageTools.Visible = false
 pageMines.Visible = false
@@ -179,6 +180,7 @@ local function makeTab(text, page)
 	b.MouseButton1Click:Connect(function() selectPage(page) end)
 end
 makeTab("Chính", pageMain)
+makeTab("Anti", MX.pageAnti)
 makeTab("ESP", pageEsp)
 makeTab("The Mines", pageMines)
 makeTab("Tiện ích", pageTools)
@@ -936,15 +938,13 @@ local function setAnti(on)
 end
 
 --================= SPEED =================--
--- Bộ tốc độ lấy nguyên từ main_doors: bật thì đặt thẳng Humanoid.WalkSpeed = giá trị thanh kéo (1-60, mặc định 16),
--- khoá lại bằng GetPropertyChangedSignal("WalkSpeed") + kiểm tra mỗi khung hình (RenderStepped), nhân vật mới (hồi sinh) cũng tự khoá;
--- tắt thì trả về tốc độ gốc của game (Functions.GetCurrentSpeed của main_doors). Tốc độ cao quá có thể bị server kéo lại.
-local speedValue = 16        -- = State.SpeedValue của main_doors
-local SEEK_SPEED = 20        -- (giữ lại vì phần Auto Seek còn tham chiếu)
+local speedValue = 16        
+local speedCur = 16         
+MX.speedRamp = 0             
+local SEEK_SPEED = 20        
 local seekCurrent = 16
-local seekActive = false     -- Auto Seek dùng cờ này; tốc độ KHÔNG còn phụ thuộc vào nó
-local speedConn
--- = Functions.GetCurrentSpeed của main_doors
+local seekActive = false     
+
 MX.baseSpeed = function()
 	local sp = 15
 	local ch = lp.Character
@@ -963,38 +963,413 @@ MX.baseSpeed = function()
 end
 -- = SecPlayer:AddSlider("Tốc độ") của main_doors: đổi giá trị là áp ngay nếu đang bật
 MX.setSpeedValue = function(v)
-	speedValue = v
-	if S.Speed then
-		local h = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
-		if h then h.WalkSpeed = speedValue end
-	end
+	speedValue = v -- vòng lặp sẽ tăng/giảm dần tới giá trị này
 end
--- = SecPlayer:AddSwitch("Bật tốc độ") của main_doors
+
+MX.colSetup = function(char)
+	local col = char:WaitForChild("Collision", 10)
+	if not col then return end
+	if MX.colClone then MX.colClone:Destroy() MX.colClone = nil end
+	if MX.colPartClone then MX.colPartClone:Destroy() MX.colPartClone = nil end
+	MX.colChar = char
+	MX.col = col
+	MX.colPart = char:FindFirstChild("CollisionPart") or col
+	MX.colOldCan = col.CanCollide
+	MX.colClone = col:Clone(); MX.colClone.Parent = char; MX.colClone.Name = "CollisionClone"; MX.colClone.Massless = true
+	MX.colPartClone = MX.colPart:Clone(); MX.colPartClone.Parent = char; MX.colPartClone.Name = "CollisionPartClone"
+	MX.colPartClone.CanCollide = false; MX.colPartClone.Massless = true
+end
+MX.colStep = function()
+	local char = lp.Character
+	local col, clone = MX.col, MX.colClone
+	if not char or MX.colChar ~= char or not col or not col.Parent or not clone or not clone.Parent then return end
+	col.CanCollide = false
+	local cc = col:FindFirstChild("CollisionCrouch")
+	if cc then cc.CanCollide = false end
+	-- Tầng Fools / OldHotel: Collision bám theo RootPart (như main_doors)
+	local gd = game:GetService("ReplicatedStorage"):FindFirstChild("GameData")
+	local fl = gd and gd:FindFirstChild("Floor")
+	local floor = fl and fl.Value
+	if floor == "Fools" or floor == "OldHotel" then
+		local root = char:FindFirstChild("HumanoidRootPart")
+		if root then col.Position = root.Position; root.CanCollide = true end
+		if floor == "Fools" then
+			if cc then cc.CanCollide = false end
+			local ccl = clone:FindFirstChild("CollisionCrouch")
+			if ccl then ccl.CanCollide = false end
+		end
+		clone.CollisionGroup = col.CollisionGroup
+		return
+	end
+	local cloneCrouch = clone:FindFirstChild("CollisionCrouch")
+	if cloneCrouch then
+		local crouching = MX.colPart ~= nil and MX.colPart.CollisionGroup == "PlayerCrouching"
+		clone.CanCollide = not crouching
+		cloneCrouch.CanCollide = crouching
+	end
+	clone.CollisionGroup = col.CollisionGroup
+	if cloneCrouch and cc then cloneCrouch.CollisionGroup = cc.CollisionGroup end
+end
+
+MX.crouchLast = 0
+MX.crouchStep = function()
+	if tick() - MX.crouchLast <= 0.1 then return end
+	local rf = game:GetService("ReplicatedStorage"):FindFirstChild("RemotesFolder")
+	local rem = rf and rf:FindFirstChild("Crouch")
+	if not rem then return end
+	MX.crouchLast = tick()
+	local crouching = false
+	if MX.colPart then
+		local gd = game:GetService("ReplicatedStorage"):FindFirstChild("GameData")
+		local fl = gd and gd:FindFirstChild("Floor")
+		local floor = fl and fl.Value
+		if floor == "Fools" or floor == "OldHotel" then
+			local ch = lp.Character
+			crouching = ch ~= nil and ch:GetAttribute("Crouching") == true
+		else
+			crouching = MX.colPart.CollisionGroup == "PlayerCrouching"
+		end
+	end
+	if MX.ar and (MX.ar.drop > 0.1 or MX.ar.wants) then crouching = true end
+	pcall(function() rem:FireServer(crouching, true) end)
+end
+MX.colCleanup = function()
+	if MX.colClone then MX.colClone:Destroy() MX.colClone = nil end
+	if MX.colPartClone then MX.colPartClone:Destroy() MX.colPartClone = nil end
+	if MX.col and MX.col.Parent and MX.colOldCan ~= nil then MX.col.CanCollide = MX.colOldCan end
+	MX.col, MX.colChar, MX.colPart = nil, nil, nil
+end
+-- Công tắc chỉ bật/tắt việc đặt WalkSpeed. Collision clone + gửi Crouch chạy NỀN từ lúc nạp script (giống main_doors).
 local function setSpeed(on)
-	if speedConn then speedConn:Disconnect() speedConn = nil end
-	if MX.speedLock then MX.speedLock:Disconnect() MX.speedLock = nil end
-	if MX.speedChar then MX.speedChar:Disconnect() MX.speedChar = nil end
+	local h = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
 	if not on then
-		local h = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
 		if h then h.WalkSpeed = MX.baseSpeed() end
 		return
 	end
-	local function hook(char)
-		local h = char:WaitForChild("Humanoid", 10)
-		if not h then return end
-		if MX.speedLock then MX.speedLock:Disconnect() end
-		MX.speedLock = h:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
-			if S.Speed and h.WalkSpeed ~= speedValue then h.WalkSpeed = speedValue end
-		end)
-		h.WalkSpeed = speedValue
-	end
-	if lp.Character then task.spawn(hook, lp.Character) end
-	MX.speedChar = lp.CharacterAdded:Connect(function(c) task.spawn(hook, c) end)
-	speedConn = RunService.RenderStepped:Connect(function()
-		local h = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
-		if not h then return end
-		if h.WalkSpeed ~= speedValue then h.WalkSpeed = speedValue end
+	if h then speedCur = h.WalkSpeed end
+end
+
+MX.hookChar = function(char)
+	local h = char:WaitForChild("Humanoid", 30)
+	if not h then return end
+	MX.colSetup(char)
+	if MX.speedLock then MX.speedLock:Disconnect() end
+	speedCur = h.WalkSpeed
+	MX.speedLock = h:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
+		if S.Speed and h.WalkSpeed ~= speedCur then h.WalkSpeed = speedCur end
 	end)
+end
+if lp.Character then task.spawn(MX.hookChar, lp.Character) end
+lp.CharacterAdded:Connect(function(c) task.wait(0.5) MX.hookChar(c) end)
+
+RunService.RenderStepped:Connect(function(dt)
+	local h = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+	if h and S.Speed then
+		if MX.speedRamp > 0 then
+			local step = MX.speedRamp * dt
+			speedCur += math.clamp(speedValue - speedCur, -step, step)
+		else
+			speedCur = speedValue
+		end
+		if h.WalkSpeed ~= speedCur then h.WalkSpeed = speedCur end
+	end
+	MX.colStep()
+	MX.crouchStep()
+end)
+
+--================= ANTI + TỰ ĐỘNG (port từ main_doors) =================--
+-- Anti Rush/Ambush, Giggle, Dupe, Eyes, Lookman, Gloombat, Killbricks, Snare, Vacuum, Banana, Jeff, Screech/Halt, A-90/Surge
+-- + Tự mở khoá thư viện, Tự giải cầu giao, Auto Minigame. Đặt trong do-end để không tốn slot local.
+do
+	local RS2 = game:GetService("ReplicatedStorage")
+	local function remotes() return RS2:FindFirstChild("RemotesFolder") end
+	local function floorName()
+		local gd = RS2:FindFirstChild("GameData")
+		local fl = gd and gd:FindFirstChild("Floor")
+		return fl and tostring(fl.Value) or ""
+	end
+	local function isFools() local f = floorName() return f == "Fools" or f == "OldHotel" end
+
+	--------- Anti Rush / Ambush: hạ HipHeight + ép trạng thái cúi gửi lên server ---------
+	MX.ar = { drop = 0, hold = 0, wants = false, oldHip = nil }
+	local AR = MX.ar
+	local AR_RANGE = { RushMoving = 85, AmbushMoving = 150, GlitchRush = 90, GlitchAmbush = 175, BackdoorRush = 85 }
+	local function nearRush()
+		for _, e in ipairs(workspace:GetChildren()) do
+			local r = AR_RANGE[e.Name]
+			if r then
+				local p = e:IsA("BasePart") and e or e.PrimaryPart or e:FindFirstChildWhichIsA("BasePart", true)
+				if p and lp:DistanceFromCharacter(p.Position) < r then return true end
+			end
+		end
+		return false
+	end
+	RunService.RenderStepped:Connect(function(dt)
+		local ch = lp.Character
+		local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+		local root = ch and ch:FindFirstChild("HumanoidRootPart")
+		if not hum or not root then return end
+		local safe = hum.Health > 0 and not root.Anchored and ch:GetAttribute("Hiding") ~= true
+		if S.ARush and safe and nearRush() then AR.hold = tick() + 0.6 end
+		AR.wants = S.ARush == true and safe and tick() < AR.hold
+		local target = (AR.wants and not isFools()) and 3 or 0
+		local step = 30 * (dt or 0.016)
+		if AR.drop < target then AR.drop = math.min(target, AR.drop + step)
+		else AR.drop = math.max(target, AR.drop - step) end
+		if AR.drop > 0 then
+			if AR.oldHip == nil then AR.oldHip = hum.HipHeight end
+			hum.HipHeight = math.max(-3, AR.oldHip - AR.drop)
+		elseif AR.oldHip ~= nil then
+			hum.HipHeight = AR.oldHip
+			AR.oldHip = nil
+		end
+	end)
+
+	--------- hook namecall (1 lần): giữ trạng thái cúi khi Anti Rush + chặn remote Minigame ---------
+	local hooked = false
+	function MX.ensureHook()
+		if hooked then return end
+		if not (hookmetamethod and newcclosure) then
+			setDebug("Executor không có hookmetamethod: Anti Rush/Auto Minigame có thể không hoạt động đủ")
+			return
+		end
+		hooked = true
+		pcall(function()
+			local old
+			old = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+				if getnamecallmethod() == "FireServer" then
+					local ok, nm = pcall(function() return self.Name end)
+					if ok then
+						if S.AutoMini and (nm == "ClutchHeartbeat" or nm == "HideMonster") then return end
+						if nm == "Crouch" and not (checkcaller and checkcaller()) then
+							local wanted = ...
+							if wanted ~= true and (AR.drop > 0.1 or AR.wants) then
+								return old(self, true, select(2, ...))
+							end
+						end
+					end
+				end
+				return old(self, ...)
+			end))
+		end)
+	end
+
+	--------- Giggle / Dupe / Gloombat / Killbricks / Snare / Vacuum / Banana / Jeff ---------
+	local function eachPart(o, fn)
+		for _, d in ipairs(o:GetDescendants()) do if d:IsA("BasePart") then fn(d) end end
+	end
+	local function touchAll(o, on) eachPart(o, function(p) p.CanTouch = not on end) end
+	local SPEC = {
+		GiggleCeiling = { "AGiggle", function(o, on)
+			for _, d in ipairs(o:GetDescendants()) do
+				if d.Name == "Hitbox" and d:IsA("BasePart") then d.CanTouch = not on end
+			end
+		end, true },
+		DoorFake = { "ADupe", function(o, on)
+			local h = o:FindFirstChild("Hidden")
+			if h then h.CanTouch = not on end
+			local lk = o:FindFirstChild("Lock")
+			local up = lk and lk:FindFirstChild("UnlockPrompt")
+			if up then up.Enabled = not on end
+		end },
+		GloomPile = { "AGloom", touchAll, true },
+		Lava = { "AKill", function(o, on) if o:IsA("BasePart") then o.CanTouch = not on end end },
+		Snare = { "ASnare", touchAll, true },
+		SideroomSpace = { "AVac", function(o, on)
+			local c = o:FindFirstChild("Collision") or (on and o:WaitForChild("Collision", 10))
+			if c then c.CanCollide = on; c.CanTouch = not on end
+		end },
+		BananaPeel = { "ABanana", function(o, on) o.CanTouch = not on end },
+		JeffTheKiller = { "AJeff", function(o, on)
+			eachPart(o, function(p) p.CanCollide = not on; p.CanTouch = not on end)
+			local hum = o:FindFirstChild("Humanoid")
+			if on and hum then hum.Health = 0 end
+		end, true },
+	}
+	SPEC.FakeDoor = SPEC.DoorFake
+
+	local watched = setmetatable({}, { __mode = "k" })
+	local function applyObj(o, spec)
+		pcall(spec[2], o, S[spec[1]] == true)
+		if spec[3] and not watched[o] then
+			watched[o] = true
+			o.DescendantAdded:Connect(function()
+				if S[spec[1]] then pcall(spec[2], o, true) end
+			end)
+		end
+	end
+	local function onAdded(o)
+		local spec = SPEC[o.Name]
+		if spec and S[spec[1]] then
+			task.spawn(function()
+				task.wait(0.2)
+				if o.Parent then applyObj(o, spec) end
+			end)
+		end
+	end
+	function MX.antiScan(key)
+		local function visit(o)
+			local spec = SPEC[o.Name]
+			if spec and spec[1] == key then task.spawn(applyObj, o, spec) end
+		end
+		if rooms then for _, d in ipairs(rooms:GetDescendants()) do visit(d) end end
+		for _, c in ipairs(workspace:GetChildren()) do visit(c) end
+	end
+	if rooms then rooms.DescendantAdded:Connect(onAdded) end
+	workspace.ChildAdded:Connect(onAdded)
+
+	--------- Anti Eyes / Lookman ---------
+	local function fireEyes()
+		local rf = remotes()
+		local mr = rf and rf:FindFirstChild("MotorReplication")
+		if not mr then return end
+		if isFools() then pcall(function() mr:FireServer(0, 65, 0, false) end)
+		else pcall(function() mr:FireServer(-650) end) end
+	end
+	MX.fireEyes = fireEyes
+	RunService.Heartbeat:Connect(function()
+		if not (S.AEyes or S.ALook) then return end
+		local eyes = S.AEyes and workspace:FindFirstChild("Eyes")
+		local look = S.ALook and (workspace:FindFirstChild("Lookman") or workspace:FindFirstChild("BackdoorLookman"))
+		if eyes or look then fireEyes() end
+	end)
+
+	--------- Anti Screech/Halt + A-90/Surge: đổi remote sát thương bằng remote giả + hồi máu ---------
+	local fake, real = {}, {}
+	local REMOTE_NAME = { Screech = "Screech", Shade = "ShadeResult", A90 = "A90", Surge = "SurgeRemote" }
+	function MX.swapRemotes(keys, on)
+		local rf = remotes()
+		if not rf then return end
+		for _, k in ipairs(keys) do
+			local nm = REMOTE_NAME[k]
+			local f = fake[k]
+			if not f then f = Instance.new("RemoteEvent"); f.Name = nm; fake[k] = f end
+			real[k] = real[k] or rf:FindFirstChild(nm)
+			if real[k] then
+				if on then f.Parent = rf; real[k].Parent = nil
+				else real[k].Parent = rf; f.Parent = nil end
+			end
+		end
+	end
+	local function reapplyRemotes()
+		if S.AScreech then MX.swapRemotes({ "Screech", "Shade" }, true) end
+		if S.AA90 then MX.swapRemotes({ "A90", "Surge" }, true) end
+	end
+	local healConn
+	local function hookHeal(char)
+		local hum = char:WaitForChild("Humanoid", 30)
+		if not hum then return end
+		if healConn then healConn:Disconnect() end
+		local last = hum.Health
+		healConn = hum.HealthChanged:Connect(function(nh)
+			if nh >= last then last = nh return end
+			local d = last - nh
+			last = nh
+			local th = S.AScreech and 10 or 0
+			if S.AA90 then th = math.max(th, 5) end
+			if th > 0 and d <= th and hum.Health + d <= hum.MaxHealth then hum.Health = hum.Health + d end
+		end)
+	end
+	if lp.Character then task.spawn(hookHeal, lp.Character) end
+	lp.CharacterAdded:Connect(function(c)
+		AR.drop, AR.oldHip, AR.wants, AR.hold = 0, nil, false, 0
+		task.spawn(hookHeal, c)
+		task.delay(1, reapplyRemotes)
+	end)
+
+	--------- Tự mở khoá thư viện ---------
+	MX.libDist = 10
+	local function libCode()
+		local fools = floorName() == "Fools"
+		local len = fools and 10 or 5
+		local blank = string.rep("_", len)
+		local ch = lp.Character
+		if not ch then return blank end
+		local paper = ch:FindFirstChild("LibraryHintPaper") or ch:FindFirstChild("LibraryHintPaperHard")
+			or lp.Backpack:FindFirstChild("LibraryHintPaper") or lp.Backpack:FindFirstChild("LibraryHintPaperHard")
+		local ui = paper and paper:FindFirstChild("UI")
+		if not ui then return blank end
+		local code = {}
+		for i = 1, len do code[i] = "_" end
+		local pg = lp:FindFirstChild("PlayerGui")
+		local pu = pg and pg:FindFirstChild("PermUI")
+		local hints = pu and pu:FindFirstChild("Hints")
+		if not hints then return table.concat(code) end
+		for _, h in ipairs(hints:GetChildren()) do
+			for _, u in ipairs(ui:GetChildren()) do
+				local idx = tonumber(u.Name)
+				if h:IsA("ImageLabel") and u:IsA("ImageLabel") and idx and code[idx]
+					and h.ImageRectOffset == u.ImageRectOffset and h:FindFirstChild("TextLabel") then
+					code[idx] = h.TextLabel.Text
+				end
+			end
+		end
+		return table.concat(code)
+	end
+	local libLoop
+	function MX.setAutoLib(on)
+		if libLoop then libLoop:Disconnect() libLoop = nil end
+		if not on then return end
+		local last = 0
+		libLoop = RunService.Heartbeat:Connect(function()
+			if tick() - last < 0.25 then return end
+			last = tick()
+			local rf = remotes()
+			local pl = rf and rf:FindFirstChild("PL")
+			if not pl or not rooms then return end
+			local pad = rooms:FindFirstChild("Padlock", true)
+			if not pad then return end
+			local part = pad:IsA("BasePart") and pad or pad.PrimaryPart or pad:FindFirstChildWhichIsA("BasePart", true)
+			if not part then return end
+			if lp:DistanceFromCharacter(part.Position) >= MX.libDist then return end
+			local ok, code = pcall(libCode)
+			if ok and tonumber(code) then
+				pcall(function() pl:FireServer(code) end)
+			end
+		end)
+	end
+
+	--------- Tự giải cầu giao ---------
+	MX.brk = { inter = false, conn = nil }
+	local function hookBreaker(o)
+		task.spawn(function()
+			local sg = o:WaitForChild("SurfaceGui", 10)
+			local fr = sg and sg:WaitForChild("Frame", 5)
+			local code = fr and fr:WaitForChild("Code", 5)
+			if not code then return end
+			if MX.brk.conn then MX.brk.conn:Disconnect() end
+			MX.brk.conn = code:GetPropertyChangedSignal("Text"):Connect(function()
+				MX.brk.inter = true
+				if S.AutoBreaker then
+					local rf = remotes()
+					local e = rf and rf:FindFirstChild("EBF")
+					if e then pcall(function() e:FireServer() end) end
+				end
+			end)
+		end)
+	end
+	if rooms then
+		local b = rooms:FindFirstChild("ElevatorBreaker", true)
+		if b then hookBreaker(b) end
+		rooms.DescendantAdded:Connect(function(d)
+			if d.Name == "ElevatorBreaker" then hookBreaker(d) end
+		end)
+	end
+	function MX.setAutoBreaker(on)
+		if not on then return end
+		local b = rooms and rooms:FindFirstChild("ElevatorBreaker", true)
+		if b and MX.brk.inter then
+			local rf = remotes()
+			local e = rf and rf:FindFirstChild("EBF")
+			if e then pcall(function() e:FireServer() end) end
+		end
+		setDebug("Tự giải cầu giao: bật (tự chạy sau khi bạn chạm vào cầu giao)")
+	end
+
+	--------- Auto Minigame (beta): chặn remote ClutchHeartbeat/HideMonster ---------
+	function MX.setAutoMini(on)
+		if on then MX.ensureHook() end
+	end
 end
 
 --================= (đã xoá Auto nhặt đồ; giữ lại promptPos vì phần khác còn dùng) =================--
@@ -3479,136 +3854,39 @@ end
 list = pageMain
 addToggle("Auto chạy Seek", "AutoSeek", setAutoSeek)
 addToggle("Hiện mã cửa 50", "AutoCode", setAutoCode)
-addToggle("Auto trốn tủ Rush/Ambush", "AntiDanger", setAnti)
+list = MX.pageAnti
+addToggle("Anti Rush/Ambush", "ARush", function(on) if on then MX.ensureHook() end end)
+addToggle("Anti Giggle", "AGiggle", function() MX.antiScan("AGiggle") end)
+addToggle("Anti Dupe", "ADupe", function() MX.antiScan("ADupe") end)
+addToggle("Anti Eyes", "AEyes", function(on) if on then MX.fireEyes() end end)
+addToggle("Anti Lookman", "ALook", function(on) if on then MX.fireEyes() end end)
+addToggle("Anti Gloombat", "AGloom", function() MX.antiScan("AGloom") end)
+addToggle("Anti Killbricks", "AKill", function() MX.antiScan("AKill") end)
+addToggle("Anti Snare", "ASnare", function() MX.antiScan("ASnare") end)
+addToggle("Anti Vacuum", "AVac", function() MX.antiScan("AVac") end)
+addToggle("Anti Banana", "ABanana", function() MX.antiScan("ABanana") end)
+addToggle("Anti Jeff", "AJeff", function() MX.antiScan("AJeff") end)
+addToggle("Anti Screech/Halt", "AScreech", function(on) MX.swapRemotes({ "Screech", "Shade" }, on) end)
+addToggle("Anti A-90/Surge", "AA90", function(on) MX.swapRemotes({ "A90", "Surge" }, on) end)
+list = pageMain
+addToggle("Tự mở khoá thư viện", "AutoLib", MX.setAutoLib)
+MX.addSlider("Cự ly mở khoá", function() return MX.libDist end, function(v) MX.libDist = v end, 1, 50, 1)
+addToggle("Tự giải cầu giao", "AutoBreaker", MX.setAutoBreaker)
+addToggle("Auto Minigame (beta)", "AutoMini", MX.setAutoMini)
 
 addToggle("Mở cửa nhanh", "FastDoor", setFastDoor)
 addToggle("Mở cửa từ xa", "DoorReach", MX.setDoorReach)
 MX.addSlider("Tầm mở cửa", function() return MX.dr.dist end, function(v) MX.dr.dist = v end, 1, 75, 1)
 addToggle("Tự tương tác", "AutoInteract", MX.setAutoInteract)
 addToggle("Tương tác nhanh", "InstantPrompts", MX.setInstant)
-addToggle("Anti Screech/Halt/Eyes", "AntiEnt", setAntiEntities)
 addToggle("Thông báo nguy hiểm", "Notify", setNotify)
 list = pageTools
 addToggle("Speed", "Speed", setSpeed)
 
--- chỉnh tốc độ (kéo thanh, 1-60 như main_doors)
-MX.addSlider("Tốc độ", function() return speedValue end, MX.setSpeedValue, 1, 60, 1)
 
---================= ANTI SEEKING WALL + XOÁ TRIGGER SEEK (port từ main_doors) =================--
--- Đặt trong do-end để không tốn thêm slot local.
-do
-	-- ---------- Anti Seeking Wall ----------
-	-- Các vật tên "ScaryWall": bật thì mọi phần của nó bị tắt CanTouch + CanCollide (đi xuyên, chạm không bị hại);
-	-- game bật lại thì tắt lại; tắt nút thì trả về đúng giá trị ban đầu.
-	local wallOrig = setmetatable({}, { __mode = "k" })
-	local wallConns = {}
-	local wallRoot
+MX.addSlider("Tốc độ", function() return speedValue end, MX.setSpeedValue, 1, 90, 1)
 
-	local function lockPart(p)
-		if not p:IsA("BasePart") or wallOrig[p] then return end
-		wallOrig[p] = { CanTouch = p.CanTouch, CanCollide = p.CanCollide }
-		p.CanTouch = false
-		p.CanCollide = false
-		wallConns[#wallConns + 1] = p:GetPropertyChangedSignal("CanTouch"):Connect(function()
-			if S.AntiSeekWall and p.CanTouch then p.CanTouch = false end
-		end)
-		wallConns[#wallConns + 1] = p:GetPropertyChangedSignal("CanCollide"):Connect(function()
-			if S.AntiSeekWall and p.CanCollide then p.CanCollide = false end
-		end)
-	end
 
-	local function protectWall(obj)
-		lockPart(obj)
-		for _, d in ipairs(obj:GetDescendants()) do lockPart(d) end
-		wallConns[#wallConns + 1] = obj.DescendantAdded:Connect(function(d) lockPart(d) end)
-	end
-
-	function MX.setAntiSeekWall(on)
-		for _, c in ipairs(wallConns) do c:Disconnect() end
-		table.clear(wallConns)
-		if wallRoot then wallRoot:Disconnect() wallRoot = nil end
-		if not on then
-			for p, o in pairs(wallOrig) do
-				if p.Parent then
-					p.CanTouch = o.CanTouch
-					p.CanCollide = o.CanCollide
-				end
-				wallOrig[p] = nil
-			end
-			return
-		end
-		if not rooms then return end
-		for _, d in ipairs(rooms:GetDescendants()) do
-			if d.Name == "ScaryWall" then protectWall(d) end
-		end
-		-- ScaryWall xuất hiện sau (phòng mới sinh ra)
-		wallRoot = rooms.DescendantAdded:Connect(function(d)
-			if d.Name == "ScaryWall" then
-				task.wait(0.1)
-				if d.Parent and S.AntiSeekWall then protectWall(d) end
-			end
-		end)
-	end
-
-	-- ---------- Xoá trigger Seek ----------
-	-- Các vật tên "TriggerEventCollision": liên tục giả lập nhân vật chạm vào từng phần của nó (firetouchinterest).
-	-- Giống main_doors: chỉ chạy ở tầng Fools / OldHotel và cần executor có firetouchinterest.
-	local trigRunning = setmetatable({}, { __mode = "k" })
-	local trigConn
-
-	local function floorName()
-		local gd = game:GetService("ReplicatedStorage"):FindFirstChild("GameData")
-		local fl = gd and gd:FindFirstChild("Floor")
-		return fl and tostring(fl.Value) or ""
-	end
-
-	local function startTrigger(obj)
-		if not obj or trigRunning[obj] then return end
-		if typeof(firetouchinterest) ~= "function" then return end
-		local fl = floorName()
-		if not (fl == "Fools" or fl == "OldHotel") then return end
-		trigRunning[obj] = true
-		task.spawn(function()
-			while S.RemoveSeekTrig and obj:IsDescendantOf(game) do
-				local root = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
-				if root then
-					for _, part in ipairs(obj:GetChildren()) do
-						if part:IsA("BasePart") then
-							pcall(firetouchinterest, root, part, 0)
-							task.wait()
-							pcall(firetouchinterest, root, part, 1)
-						end
-					end
-				end
-				task.wait()
-			end
-			trigRunning[obj] = nil
-		end)
-	end
-
-	function MX.setRemoveSeekTrig(on)
-		if trigConn then trigConn:Disconnect() trigConn = nil end
-		if not on then return end
-		if typeof(firetouchinterest) ~= "function" then
-			pcall(toast, "Xoá trigger Seek: executor không có firetouchinterest", Color3.fromRGB(170, 30, 30))
-			return
-		end
-		local fl = floorName()
-		if not (fl == "Fools" or fl == "OldHotel") then
-			-- giống main_doors: ở tầng khác thì nút này không làm gì
-			pcall(toast, "Xoá trigger Seek chỉ chạy ở tầng Fools/OldHotel (đang ở " .. (fl ~= "" and fl or "?") .. ")", Color3.fromRGB(190, 130, 20))
-		end
-		if not rooms then return end
-		for _, d in ipairs(rooms:GetDescendants()) do
-			if d.Name == "TriggerEventCollision" then startTrigger(d) end
-		end
-		trigConn = rooms.DescendantAdded:Connect(function(d)
-			if d.Name == "TriggerEventCollision" then startTrigger(d) end
-		end)
-	end
-end
-
--- Floor 2 (The Mines): các ESP nằm ở tab ESP, còn lại ở tab Mines
 list = pageEsp
 addToggle("Anchor/Antenna ESP", "MineESP", setMineESP)
 addToggle("Giggle ESP", "GiggleESP", setGiggleESP)
@@ -3616,12 +3894,9 @@ addToggle("Grumble ESP", "GrumbleESP", MX.setGrumble)
 addToggle("Đường Seek", "SeekPath", MX.setSeekPath)
 addToggle("Đường Eyestalk", "EyePath", MX.setEyePath)
 list = pageMines
-addToggle("Anti Giggle/Gloombat", "AntiMine", setAntiMine)
 addToggle("Auto chạy Seek", "AutoSeekMines", setAutoSeek)
 addToggle("Auto giải mã khi Anchor", "AnchorPress", MX.setAnchorPress)
-addToggle("Tự lái Minecart", "AutoMinecart", MX.setMinecart)
-addToggle("Anti Seeking Wall", "AntiSeekWall", MX.setAntiSeekWall)
-addToggle("Xoá trigger Seek (Fools/OldHotel)", "RemoveSeekTrig", MX.setRemoveSeekTrig)
+addToggle("Tự lái xe mỏ", "AutoMinecart", MX.setMinecart)
 list = pageTools
 addToggle("Góc nhìn thứ 3", "ThirdPerson", MX.setThird)
 addToggle("No Fall ", "NoFall", MX.setNoFall)
