@@ -19,7 +19,7 @@ local DANGER_NAMES  = { RushMoving = true, AmbushMoving = true }
 local AFTER_GONE_AMBUSH = 7 -- Ambush quay lại nhiều lần, chờ lâu hơn sau khi nó biến mất
 
 --================= STATE =================--
-local S = { Fullbright = false, DoorESP = false, KeyESP = false, AntiDanger = false, Speed = false, AutoPickup = false, Seek = false, HideFirst = false, AntiEnt = false, LeverESP = false, BookESP = false, FigureESP = false, AutoCode = false, Notify = false, ItemESP = false, FuseESP = false, LowGfx = false, PlayerESP = false, FastDoor = false, AutoSeek = false, EntityESP = false, AntiMine = false, MineESP = false, MineAuto = false, GiggleESP = false, AutoSeekMines = false, GrumbleESP = false, ThirdPerson = false, AnchorPress = false, AntiSeek = false, NoFall = false }
+local S = { Fullbright = false, DoorESP = false, KeyESP = false, AntiDanger = false, Speed = false, AutoPickup = false, Seek = false, HideFirst = false, AntiEnt = false, LeverESP = false, BookESP = false, FigureESP = false, AutoCode = false, Notify = false, ItemESP = false, FuseESP = false, LowGfx = false, PlayerESP = false, FastDoor = false, AutoSeek = false, EntityESP = false, AntiMine = false, MineESP = false, MineAuto = false, GiggleESP = false, AutoSeekMines = false, GrumbleESP = false, ThirdPerson = false, AnchorPress = false, SeekPath = false, EyePath = false, AutoMinecart = false, AntiSeek = false, NoFall = false }
 local MX = { keys = setmetatable({}, { __mode = "k" }), cd = setmetatable({}, { __mode = "k" }) }
 -- Số cửa thật: tầng 2 (The Mines) đánh số phòng lại từ đầu nên tên phòng chỉ là 0,1,2... trong khi cửa hiển thị là 100,101,...
 MX.floorOffset = function()
@@ -180,7 +180,7 @@ local function makeTab(text, page)
 end
 makeTab("Chính", pageMain)
 makeTab("ESP", pageEsp)
-makeTab("Mines", pageMines)
+makeTab("The Mines", pageMines)
 makeTab("Tiện ích", pageTools)
 selectPage(pageMain)
 
@@ -936,34 +936,57 @@ local function setAnti(on)
 end
 
 --================= SPEED =================--
-local speedValue = 20
-local SEEK_SPEED = 20 -- tốc độ tối đa khi chạy Seek (chỉnh bằng nút trên menu)
-local seekCurrent = 16 -- tốc độ hiện tại, tăng dần để game không nghi ngờ
+-- Làm theo main_doors: đặt thẳng Humanoid.WalkSpeed = giá trị đã chọn (1-60, mặc định 16), khoá lại mỗi khi game đổi
+-- (GetPropertyChangedSignal + mỗi khung hình), tắt thì trả về tốc độ gốc của game. Tốc độ cao quá có thể bị server kéo lại.
+local speedValue = 16
+local SEEK_SPEED = 20 -- (giữ lại cho tương thích)
+local seekCurrent = 16 -- tốc độ Auto Seek tính ra; khi Auto Seek đang chạy thì Speed dùng giá trị này thay vì giá trị đã chọn
 local seekActive = false
 local speedConn
-local speedCur = 16
+-- tốc độ gốc của game (như Functions.GetCurrentSpeed của main_doors)
+MX.baseSpeed = function()
+	local sp = 15
+	local ch = lp.Character
+	if ch then
+		sp += tonumber(ch:GetAttribute("SpeedBoost")) or 0
+		sp += tonumber(ch:GetAttribute("SpeedBoostBehind")) or 0
+		sp += tonumber(ch:GetAttribute("SpeedBoostExtra")) or 0
+	end
+	local lm = game:GetService("ReplicatedStorage"):FindFirstChild("LiveModifiers")
+	if lm then
+		sp += (lm:FindFirstChild("PlayerFast") and 3 or 0)
+		sp += (lm:FindFirstChild("PlayerFaster") and 6 or 0)
+		sp += (lm:FindFirstChild("PlayerFastest") and 20 or 0)
+	end
+	return sp
+end
 local function setSpeed(on)
 	if speedConn then speedConn:Disconnect() speedConn = nil end
-	speedCur = 16
-	if on then
-		-- tăng tốc từ từ + chỉ tăng khi đang di chuyển, để server không kéo lại chỗ cũ
-		speedConn = RunService.Heartbeat:Connect(function(dt)
-			local h = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
-			if not h or busy then return end
-			local target = seekActive and seekCurrent or speedValue
-			if h.MoveDirection.Magnitude < 0.1 then
-				speedCur = 16
-				if h.WalkSpeed ~= 16 then h.WalkSpeed = 16 end
-				return
-			end
-			if speedCur < target then speedCur = math.min(target, speedCur + 12 * dt)
-			elseif speedCur > target then speedCur = target end
-			h.WalkSpeed = speedCur
-		end)
-	else
+	if MX.speedLock then MX.speedLock:Disconnect() MX.speedLock = nil end
+	if MX.speedChar then MX.speedChar:Disconnect() MX.speedChar = nil end
+	local function target() return seekActive and seekCurrent or speedValue end
+	if not on then
 		local h = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
-		if h then h.WalkSpeed = 16 end
+		if h then h.WalkSpeed = MX.baseSpeed() end
+		return
 	end
+	local function hook(char)
+		local h = char:WaitForChild("Humanoid", 10)
+		if not h then return end
+		if MX.speedLock then MX.speedLock:Disconnect() end
+		MX.speedLock = h:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
+			if not busy and S.Speed and h.WalkSpeed ~= target() then h.WalkSpeed = target() end
+		end)
+		h.WalkSpeed = target()
+	end
+	if lp.Character then task.spawn(hook, lp.Character) end
+	MX.speedChar = lp.CharacterAdded:Connect(function(c) task.spawn(hook, c) end)
+	speedConn = RunService.RenderStepped:Connect(function()
+		local h = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+		if not h or busy then return end
+		local t = target()
+		if h.WalkSpeed ~= t then h.WalkSpeed = t end
+	end)
 end
 
 --================= AUTO PICKUP =================--
@@ -2367,6 +2390,353 @@ MX.setCart = function(on)
 	end
 end
 
+-- ===== Đường Seek / Đường Eyestalk / Tự lái Minecart =====
+-- Dựa trên dữ liệu của chính game: chặng Seek có thư mục "PathLights" chứa các đèn "SeekGuidingLight" nối thành đường;
+-- chặng xe mỏ có thư mục "RunnerNodes" chứa các mốc "MinecartNode<số>" (mốc ForceConnect là ngã rẽ) và ván "DuckBoard";
+-- phòng Eyestalk có thuộc tính RawName chứa "Eyestalk" cùng RoomEntrance/RoomExit.
+MX.SK_COLOR = Color3.fromRGB(0, 255, 0)
+MX.EY_COLOR = Color3.fromRGB(0, 120, 255)
+MX.vizObjs = { seek = {}, eye = {} }
+MX.vizFolder = function()
+	if not MX.pFolder or not MX.pFolder.Parent then
+		MX.pFolder = Instance.new("Folder")
+		MX.pFolder.Name = "PathViz"
+		MX.pFolder.Parent = workspace
+	end
+	return MX.pFolder
+end
+MX.clearViz = function(kind)
+	for _, o in ipairs(MX.vizObjs[kind]) do pcall(function() o:Destroy() end) end
+	MX.vizObjs[kind] = {}
+	if #MX.vizObjs.seek == 0 and #MX.vizObjs.eye == 0 and MX.pFolder then
+		pcall(function() MX.pFolder:Destroy() end)
+		MX.pFolder = nil
+	end
+end
+MX.vizNode = function(kind, cf, name)
+	local n = Instance.new("Part")
+	n.Name = name
+	n.Size = Vector3.one
+	n.Transparency = 1
+	n.Anchored = true
+	n.CanCollide = false
+	n.CanQuery = false
+	n.CanTouch = false
+	n.CFrame = cf
+	n.Parent = MX.vizFolder()
+	table.insert(MX.vizObjs[kind], n)
+	return n
+end
+MX.vizBeam = function(kind, a, b, color)
+	local beam = Instance.new("Beam")
+	beam.Color = ColorSequence.new(color)
+	beam.FaceCamera = true
+	beam.Width0 = 0.35
+	beam.Width1 = 0.35
+	beam.Brightness = 10
+	beam.LightInfluence = 0
+	beam.LightEmission = 0
+	beam.Attachment0 = Instance.new("Attachment", a)
+	beam.Attachment1 = Instance.new("Attachment", b)
+	beam.Parent = MX.vizFolder()
+	table.insert(MX.vizObjs[kind], beam)
+end
+
+-- Đường Seek: nối các đèn SeekGuidingLight theo thứ tự xuất hiện (đây chính là vệt Guiding Light của chặng Seek).
+-- Quét cả workspace (không chỉ CurrentRooms) vì game xử lý mọi vật mới xuất hiện trong workspace. Đường chỉ có khi chặng Seek bắt đầu.
+MX.skConns = {}
+MX.setSeekPath = function(on)
+	for _, c in ipairs(MX.skConns) do c:Disconnect() end
+	MX.skConns = {}
+	MX.skGen = (MX.skGen or 0) + 1
+	local gen = MX.skGen
+	MX.clearViz("seek")
+	if not on then return end
+	local seen = setmetatable({}, { __mode = "k" })
+	local count = 0
+	local function handleLights(folder)
+		if seen[folder] then return end
+		seen[folder] = true
+		local queue, prevNode = {}, nil
+		for _, c in ipairs(folder:GetChildren()) do queue[#queue + 1] = c end
+		table.insert(MX.skConns, folder.ChildAdded:Connect(function(c) queue[#queue + 1] = c end))
+		task.spawn(function()
+			while MX.skGen == gen and folder.Parent do
+				local light = table.remove(queue, 1)
+				if light and light.Name == "SeekGuidingLight" and light:IsA("BasePart") then
+					local node = MX.vizNode("seek", light.CFrame, "SeekLightNode")
+					MX.vizBeam("seek", node, prevNode or node, MX.SK_COLOR)
+					prevNode = node
+					count += 1
+				end
+				task.wait()
+			end
+		end)
+	end
+	local function consider(d)
+		if d.Name == "PathLights" then
+			handleLights(d)
+		elseif d.Name == "SeekGuidingLight" and d.Parent then
+			handleLights(d.Parent)
+		end
+	end
+	for _, d in ipairs(workspace:GetDescendants()) do consider(d) end
+	table.insert(MX.skConns, workspace.DescendantAdded:Connect(function(d)
+		task.defer(function()
+			if d.Parent then consider(d) end
+		end)
+	end))
+	-- hết chặng Seek (SeekMovingNewClone bị huỷ) thì xoá đường
+	table.insert(MX.skConns, workspace.ChildAdded:Connect(function(c)
+		if c.Name == "SeekMovingNewClone" then
+			c.Destroying:Connect(function()
+				if MX.skGen == gen then
+					MX.clearViz("seek")
+					seen = setmetatable({}, { __mode = "k" })
+					count = 0
+				end
+			end)
+		end
+	end))
+	setDebug("Đường Seek: đã bật. Đường chỉ hiện khi chặng Seek rượt bắt đầu (chưa thấy đèn Seek nào)")
+	task.spawn(function()
+		local last = 0
+		while MX.skGen == gen do
+			if count ~= last then
+				last = count
+				setDebug("Đường Seek: đã nối " .. count .. " đèn Seek")
+			end
+			task.wait(1)
+		end
+	end)
+end
+
+-- Đường Eyestalk: ở phòng Eyestalk, dò đường đi bộ từ chỗ bạn đứng tới RoomExit rồi vẽ
+MX.eySeen = setmetatable({}, { __mode = "k" })
+MX.setEyePath = function(on)
+	if MX.eyeConn then MX.eyeConn:Disconnect() MX.eyeConn = nil end
+	MX.eyGen = (MX.eyGen or 0) + 1
+	local gen = MX.eyGen
+	MX.clearViz("eye")
+	MX.eySeen = setmetatable({}, { __mode = "k" })
+	if not on then return end
+	local function handleRoom(room)
+		if MX.eySeen[room] then return end
+		local raw = room:GetAttribute("RawName")
+		if not raw or not string.find(raw, "Eyestalk") then return end
+		MX.eySeen[room] = true
+		task.spawn(function()
+			local exit = room:WaitForChild("RoomExit", 30)
+			if not exit then return end
+			while MX.eyGen == gen and room.Parent do
+				local char = lp.Character
+				local root = char and char:FindFirstChild("HumanoidRootPart")
+				if root then
+					local ok, path = pcall(function()
+						local p = PathfindingService:CreatePath({ AgentCanJump = false, AgentCanClimb = false, WaypointSpacing = 2, AgentRadius = 1, AgentHeight = 1 })
+						p:ComputeAsync(root.Position, exit.Position)
+						return p
+					end)
+					if ok and path and path.Status == Enum.PathStatus.Success then
+						local prev
+						for _, wp in ipairs(path:GetWaypoints()) do
+							if MX.eyGen ~= gen then return end
+							local node = MX.vizNode("eye", CFrame.new(wp.Position), "EyestalkNode")
+							MX.vizBeam("eye", node, prev or node, MX.EY_COLOR)
+							prev = node
+							task.wait()
+						end
+						setDebug("Đường Eyestalk: đã vẽ đường tới lối ra")
+						return
+					end
+				end
+				task.wait(0.25)
+			end
+		end)
+	end
+	if rooms then
+		for _, r in ipairs(rooms:GetChildren()) do handleRoom(r) end
+		MX.eyeConn = rooms.ChildAdded:Connect(function(r)
+			task.defer(function() handleRoom(r) end)
+		end)
+	end
+	setDebug("Đường Eyestalk: đã bật (đường hiện khi vào phòng Eyestalk)")
+end
+
+-- Tự lái Minecart: xe tự chạy, script đọc hướng rẽ của từng ngã rẽ (mốc MinecartNode có ForceConnect) rồi bẻ lái đúng hướng;
+-- gặp ván DuckBoard thì tự cúi. Nhận ra đang ngồi xe khi camera có "MinecartRig".
+MX.mcNodes = {}
+MX.mcTurn = setmetatable({}, { __mode = "k" })
+MX.mcDuck = {}
+MX.mcConns = {}
+MX.mcBehind = function(p1, p2)
+	local a = (p1.CFrame + p1.CFrame.LookVector).Position
+	local b = (p1.CFrame + p1.CFrame.LookVector * -1).Position
+	return (a - p2.Position).Magnitude > (b - p2.Position).Magnitude
+end
+MX.mcDirection = function(p1, p2)
+	local rd = p1.CFrame.RightVector:Dot(p1.Position - p2.Position)
+	if rd > 0.5 then return MX.mcBehind(p1, p2) and "Right" or "Left" end
+	if rd < -0.5 then return MX.mcBehind(p1, p2) and "Left" or "Right" end
+	return "Straight"
+end
+MX.mcRegisterFolder = function(folder, gen)
+	task.spawn(function()
+		local black = {}
+		for _, node in ipairs(folder:GetChildren()) do
+			local nid = tonumber(node.Name:match("MinecartNode(%d+)"))
+			if node:GetAttribute("DeathType") then black[node] = true end
+			for i = 1, 20 do
+				local nx = nid and folder:FindFirstChild("MinecartNode" .. (nid + i))
+				if nx and nx:GetAttribute("DeathType") ~= nil then black[node] = true end
+			end
+			local pv = nid and folder:FindFirstChild("MinecartNode" .. (nid - 1))
+			if pv and pv:GetAttribute("ForceConnect") then black[node] = nil end
+			task.wait()
+		end
+		local registered = {}
+		local function register()
+			for _, node in ipairs(folder:GetChildren()) do
+				if not registered[node] and node:GetAttribute("ForceConnect") then
+					local nid = tonumber(node.Name:match("MinecartNode(%d+)"))
+					local best, bd
+					for _, other in ipairs(folder:GetChildren()) do
+						local oid = tonumber(other.Name:match("MinecartNode(%d+)"))
+						if other ~= node and oid and nid and oid > nid and not black[other] then
+							local d = (node.Position - other.Position).Magnitude
+							if not bd or d < bd then best, bd = other, d end
+						end
+					end
+					if best then
+						registered[node] = true
+						MX.mcTurn[node] = MX.mcDirection(node, best)
+						MX.mcNodes[#MX.mcNodes + 1] = node
+					end
+				end
+			end
+		end
+		register()
+		while MX.mcGen == gen and folder.Parent do
+			task.wait(1)
+			register()
+		end
+	end)
+end
+MX.mcMG = function()
+	if MX.mcMGCache then return MX.mcMGCache end
+	local pg = lp:FindFirstChild("PlayerGui")
+	local ui = pg and pg:FindFirstChild("MainUI")
+	local init = ui and ui:FindFirstChild("Initiator")
+	local mgo = init and init:FindFirstChild("Main_Game")
+	if mgo and mgo:IsA("ModuleScript") then
+		local ok, mod = pcall(require, mgo)
+		if ok and type(mod) == "table" then
+			MX.mcMGCache = mod
+			return mod
+		end
+	end
+	return nil
+end
+MX.setMinecart = function(on)
+	if MX.mcLoop then MX.mcLoop:Disconnect() MX.mcLoop = nil end
+	for _, c in ipairs(MX.mcConns) do c:Disconnect() end
+	MX.mcConns = {}
+	MX.mcGen = (MX.mcGen or 0) + 1
+	local gen = MX.mcGen
+	MX.mcSteer = nil
+	if MX.mcControls then
+		pcall(function() MX.mcControls.GetMoveVector = MX.mcOrig end)
+		MX.mcControls = nil
+	end
+	if MX.mcDucked then
+		local mg = MX.mcMG()
+		if mg and type(mg.crouch) == "function" then pcall(mg.crouch, false) end
+		MX.mcDucked = false
+	end
+	if not on then return end
+	MX.mcNodes, MX.mcDuck = {}, {}
+	local seenF = setmetatable({}, { __mode = "k" })
+	local function consider(d)
+		if d.Name == "RunnerNodes" and not seenF[d] then
+			seenF[d] = true
+			MX.mcRegisterFolder(d, gen)
+		elseif d.Name == "DuckBoard" then
+			table.insert(MX.mcDuck, d)
+		end
+	end
+	if rooms then
+		for _, d in ipairs(rooms:GetDescendants()) do consider(d) end
+		table.insert(MX.mcConns, rooms.DescendantAdded:Connect(consider))
+	end
+	-- ghi đè vector di chuyển của PlayerModule khi đang rẽ (game đọc cần lái qua đây)
+	task.spawn(function()
+		local ps = lp:WaitForChild("PlayerScripts", 10)
+		local pm = ps and ps:WaitForChild("PlayerModule", 10)
+		if not pm or MX.mcGen ~= gen then return end
+		local ok, controls = pcall(function() return require(pm):GetControls() end)
+		if not ok or not controls then
+			setDebug("Tự lái Minecart: không hook được PlayerModule")
+			return
+		end
+		local orig = controls.GetMoveVector
+		MX.mcControls, MX.mcOrig = controls, orig
+		controls.GetMoveVector = function(...)
+			local steer = MX.mcSteer
+			if steer ~= nil then return steer end
+			return orig(...)
+		end
+	end)
+	local lastMsg = 0
+	MX.mcLoop = RunService.Heartbeat:Connect(function()
+		local cam = workspace.CurrentCamera
+		if not (cam and cam:FindFirstChild("MinecartRig")) then
+			MX.mcSteer = nil
+			if MX.mcDucked then
+				local mg = MX.mcMG()
+				if mg and type(mg.crouch) == "function" then pcall(mg.crouch, false) end
+				MX.mcDucked = false
+			end
+			return
+		end
+		-- mốc rẽ gần nhất trong 30 studs
+		local best, bd
+		for _, node in ipairs(MX.mcNodes) do
+			if node.Parent then
+				local d = lp:DistanceFromCharacter(node.Position)
+				if d < 30 and (not bd or d < bd) then best, bd = node, d end
+			end
+		end
+		local mg = MX.mcMG()
+		local ax = mg and tonumber(mg.ax) or 0
+		if best then
+			local t = MX.mcTurn[best]
+			local dir = (t == "Left" and -1) or (t == "Right" and 1) or 0
+			MX.mcSteer = dir == 0 and Vector3.zero or CFrame.Angles(0, -math.rad(ax), 0):VectorToWorldSpace(Vector3.new(dir, 0, 0))
+			if os.clock() - lastMsg > 1 then
+				lastMsg = os.clock()
+				setDebug("Tự lái Minecart: rẽ " .. (t == "Left" and "TRÁI" or t == "Right" and "PHẢI" or "thẳng") .. " (mốc cách " .. math.floor(bd) .. "m)")
+			end
+		else
+			MX.mcSteer = nil
+		end
+		-- ván DuckBoard: cúi khi tới gần
+		local nearDuck = false
+		for _, b in ipairs(MX.mcDuck) do
+			if b.Parent and b.PrimaryPart and lp:DistanceFromCharacter(b.PrimaryPart.Position) < 15 then nearDuck = true break end
+		end
+		if mg and type(mg.crouch) == "function" then
+			if nearDuck and not MX.mcDucked then
+				pcall(mg.crouch, true)
+				MX.mcDucked = true
+			elseif not nearDuck and MX.mcDucked then
+				pcall(mg.crouch, false)
+				MX.mcDucked = false
+			end
+		end
+	end)
+	setDebug("Tự lái Minecart: đã bật (hoạt động khi bạn ngồi xe mỏ)")
+end
+
 -- Góc nhìn thứ 3: sau khi camera của game cập nhật xong, dời camera ra sau lưng (có raycast để không xuyên tường) và hiện thân mình
 MX.setThird = function(on)
 	pcall(function() RunService:UnbindFromRenderStep("MXThirdPerson") end)
@@ -2526,6 +2896,10 @@ MX.click = function(inst)
 		pcall(function() firesignal(inst.Activated) end)
 	end
 end
+MX.say = function(msg)
+	setDebug(msg)
+	pcall(toast, msg, Color3.fromRGB(60, 90, 170))
+end
 MX.findDigit = function(target, ch)
 	for _, d in ipairs(target:GetDescendants()) do
 		if d:IsA("TextButton") and MX.clean(d.Text):match("^%s*(%d)%s*$") == ch then return d end
@@ -2571,22 +2945,27 @@ MX.enter = function(target, keys, keystr, skipOpen)
 				end
 			end
 		end end
-		if skipOpen then setDebug("Anchor: bạn đã bấm máy, đang nhập mã") else setDebug("Anchor: mở bàn phím" .. (opened and "" or " (không thấy nút mở)")) end
-		task.wait(skipOpen and 0.6 or 0.8)
+		if skipOpen then MX.say("Anchor: bạn đã bấm máy, đang nhập mã") else MX.say("Anchor: mở bàn phím" .. (opened and "" or " (không thấy nút mở)")) end
+		task.wait(skipOpen and 1.0 or 0.8)
 		for _, ch in ipairs(keys) do
-			local ctl = MX.findDigit(target, ch)
-			if ctl then MX.click(ctl) else setDebug("Anchor: không thấy nút số " .. ch) end
+			local ctl
+			for _ = 1, 5 do -- bàn phím có thể hiện chậm sau khi bấm máy: thử lại tới 5 lần
+				ctl = MX.findDigit(target, ch)
+				if ctl then break end
+				task.wait(0.4)
+			end
+			if ctl then MX.click(ctl) else MX.say("Anchor: không thấy nút số " .. ch) end
 			task.wait(0.3)
 		end
 		local lever = MX.findLever(target)
 		if lever then
 			MX.click(lever)
-			setDebug("Anchor: đã nhập " .. keystr .. " và kéo cần")
+			MX.say("Anchor: đã nhập " .. keystr .. " và kéo cần")
 		else
-			setDebug("Anchor: đã nhập " .. keystr .. ", không thấy cần gạt")
+			MX.say("Anchor: đã nhập " .. keystr .. ", không thấy cần gạt")
 		end
 	end)
-	if not ok then setDebug("Anchor: lỗi - " .. tostring(err)) end
+	if not ok then MX.say("Anchor: lỗi - " .. tostring(err)) end
 	MX.busy = false
 end
 -- nhãn Anchor chi tiết: chữ cái A-E, ghi chú +/- trên Anchor, trạng thái bảng, và mã cần nhập nếu đây là Anchor mục tiêu
@@ -2633,12 +3012,13 @@ MX.cd = MX.cd or setmetatable({}, { __mode = "k" }) -- thời gian chờ giữa 
 MX.pressSolve = function(m)
 	local ok, err = pcall(function()
 		if MX.busy or (MX.cd[m] or 0) > os.clock() then return end
+		MX.say("Anchor: đã nhận cú bấm máy, đang đọc mã...")
 		local keys, keystr = MX.keysFor(m)
-		if not keys then setDebug("Anchor: " .. tostring(keystr)) return end
+		if not keys then MX.say("Anchor: " .. tostring(keystr)) return end
 		MX.cd[m] = os.clock() + 8
 		MX.enter(m, keys, keystr, true)
 	end)
-	if not ok then setDebug("Anchor: lỗi - " .. tostring(err)) end
+	if not ok then MX.say("Anchor: lỗi - " .. tostring(err)) end
 end
 MX.anchorOf = function(inst)
 	local p = inst
@@ -2647,6 +3027,20 @@ MX.anchorOf = function(inst)
 		if p:IsA("Model") and p.Name:lower():find("anchor", 1, true) and MX.topAnchor(p) then return p end
 		p = p.Parent
 	end
+end
+MX.anchorNear = function(pp)
+	local pos
+	local par = pp.Parent
+	if par and par:IsA("BasePart") then pos = par.Position
+	elseif par and par:IsA("Attachment") then pos = par.WorldPosition
+	elseif par and par:IsA("Model") then pos = par:GetPivot().Position end
+	if not pos then return nil end
+	local best, bestD = nil, 14
+	for _, m in ipairs(MX.anchors()) do
+		local d = (m:GetPivot().Position - pos).Magnitude
+		if d < bestD then best, bestD = m, d end
+	end
+	return best
 end
 MX.isOpener = function(pp)
 	local at = (pp.ActionText or ""):lower()
@@ -2660,7 +3054,7 @@ MX.setAnchorPress = function(on)
 	if not on then return end
 	table.insert(MX.pressConns, game:GetService("ProximityPromptService").PromptTriggered:Connect(function(pp, plr)
 		if plr ~= lp or MX.busy then return end
-		local m = MX.anchorOf(pp)
+		local m = MX.anchorOf(pp) or MX.anchorNear(pp)
 		if m and MX.isOpener(pp) then task.spawn(MX.pressSolve, m) end
 	end))
 	-- máy dùng ClickDetector: nối sự kiện click của bạn
@@ -2896,6 +3290,294 @@ addToggle("Fuse ESP", "FuseESP", function(on)
 	end
 end)
 addToggle("Player ESP", "PlayerESP", setPlayerESP)
+
+--================= PORT TỪ MAIN_DOORS: MỞ CỬA TỪ XA / TỰ TƯƠNG TÁC / TƯƠNG TÁC NHANH =================--
+-- (dùng bảng MX để không thêm biến local ở cấp cao nhất)
+
+-- thanh kéo chỉnh giá trị: MX.addSlider(nhãn, hàm_lấy, hàm_đặt, min, max, bước)
+MX.addSlider = function(label, getFn, setFn, minV, maxV, step)
+	order += 1
+	local pg = list
+	local row = Instance.new("Frame", list)
+	row.LayoutOrder = order
+	row.BackgroundColor3 = BTN_OFF
+	Instance.new("UICorner", row)
+
+	local lbl = Instance.new("TextLabel", row)
+	lbl.BackgroundTransparency = 1
+	lbl.Size = UDim2.new(1, -12, 0, 16)
+	lbl.Position = UDim2.fromOffset(8, 3)
+	lbl.Font = Enum.Font.Gotham
+	lbl.TextSize = 12
+	lbl.TextColor3 = Color3.new(1, 1, 1)
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+
+	local track = Instance.new("Frame", row)
+	track.Position = UDim2.new(0, 12, 1, -13)
+	track.Size = UDim2.new(1, -24, 0, 6)
+	track.BackgroundColor3 = PANEL
+	track.BorderSizePixel = 0
+	Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
+	local fill = Instance.new("Frame", track)
+	fill.BackgroundColor3 = ACCENT
+	fill.BorderSizePixel = 0
+	Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+	local knob = Instance.new("Frame", track)
+	knob.Size = UDim2.fromOffset(14, 14)
+	knob.AnchorPoint = Vector2.new(0.5, 0.5)
+	knob.BackgroundColor3 = Color3.new(1, 1, 1)
+	knob.BorderSizePixel = 0
+	Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+	local function refresh()
+		local v = getFn()
+		local rel = (v - minV) / (maxV - minV)
+		fill.Size = UDim2.new(rel, 0, 1, 0)
+		knob.Position = UDim2.new(rel, 0, 0.5, 0)
+		lbl.Text = label .. ": " .. tostring(v)
+	end
+	refresh()
+
+	local function setFromX(x)
+		local rel = math.clamp((x - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), 0, 1)
+		local v = minV + rel * (maxV - minV)
+		setFn(math.clamp(math.floor(v / step + 0.5) * step, minV, maxV))
+		refresh()
+	end
+
+	-- vùng chạm rộng hơn thanh để dễ kéo trên điện thoại
+	local hit = Instance.new("TextButton", row)
+	hit.BackgroundTransparency = 1
+	hit.Text = ""
+	hit.Position = UDim2.new(0, 4, 1, -28)
+	hit.Size = UDim2.new(1, -8, 0, 28)
+	local dragging = false
+	hit.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			pg.ScrollingEnabled = false -- không cho trang cuộn khi đang kéo
+			setFromX(i.Position.X)
+		end
+	end)
+	UIS.InputChanged:Connect(function(i)
+		if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+			setFromX(i.Position.X)
+		end
+	end)
+	UIS.InputEnded:Connect(function(i)
+		if dragging and (i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch) then
+			dragging = false
+			pg.ScrollingEnabled = true
+		end
+	end)
+end
+
+-- ===== Mở cửa từ xa: bắn ClientOpen của cửa khi đứng trong tầm (tối đa 75 studs) =====
+MX.dr = { dist = 75, cd = 1.5, doors = {} }
+MX.isDoorObj = function(o)
+	return o and o.Name == "Door" and o.Parent ~= nil and tonumber(o.Parent.Name) ~= nil
+end
+MX.setDoorReach = function(on)
+	local dr = MX.dr
+	if dr.conn then dr.conn:Disconnect() dr.conn = nil end
+	if dr.added then dr.added:Disconnect() dr.added = nil end
+	dr.doors = {}
+	if not on then return end
+	local function reg(o)
+		if MX.isDoorObj(o) and not dr.doors[o] then
+			dr.doors[o] = { last = os.clock() }
+			task.spawn(function()
+				local part = o:WaitForChild("Door", 5)
+				local snd = part and part:WaitForChild("Open", 5)
+				-- cửa đã mở xong thì thôi theo dõi
+				if snd then snd.Played:Once(function() dr.doors[o] = nil end) end
+			end)
+		end
+	end
+	for _, o in ipairs(workspace:GetDescendants()) do reg(o) end
+	dr.added = workspace.DescendantAdded:Connect(reg)
+	local acc = 0
+	dr.conn = RunService.Heartbeat:Connect(function(dt)
+		acc += dt
+		if acc < 0.15 then return end
+		acc = 0
+		if not lp.Character then return end
+		for o, info in pairs(dr.doors) do
+			if not o.Parent then
+				dr.doors[o] = nil
+			else
+				local part, co = o:FindFirstChild("Door"), o:FindFirstChild("ClientOpen")
+				if part and co and part:IsA("BasePart") and os.clock() - info.last > dr.cd
+					and lp:DistanceFromCharacter(part.Position) < dr.dist then
+					info.last = os.clock()
+					pcall(function() co:FireServer() end)
+				end
+			end
+		end
+	end)
+	setDebug("Mở cửa từ xa: bật (tầm " .. dr.dist .. " studs)")
+end
+
+-- ===== Tự tương tác: tự bấm các nút tương tác trong tầm (bỏ qua nút nguy hiểm / không cần) =====
+MX.ai = { prompts = {}, last = setmetatable({}, { __mode = "k" }) }
+MX.AI_BLACKLIST = {
+	HidePrompt = true, RiftPrompt = true, StarRiftPrompt = true, InteractPrompt = true, ClimbPrompt = true,
+	DonatePrompt = true, DialoguePrompt = true, RevivePrompt = true, EnterPrompt = true, AnimatePrompt = true,
+	ToolEventPrompt = true, Prompt = true, PropPrompt = true, SeatPrompt = true,
+}
+MX.hasItem = function(name)
+	local ch, bp = lp.Character, lp:FindFirstChild("Backpack")
+	return (ch and ch:FindFirstChild(name)) or (bp and bp:FindFirstChild(name)) or nil
+end
+MX.packFull = function(p)
+	local d, m = p:GetAttribute("Durability"), p:GetAttribute("DurabilityMax")
+	return d ~= nil and m ~= nil and d >= m
+end
+
+MX.trigger = function(pp)
+	if not pp or not pp.Parent or not fireproximityprompt then return end
+	if MX.AI_BLACKLIST[pp.Name] then return end
+	local last = MX.ai.last[pp]
+	if last and os.clock() - last < 0.1 then return end
+	local char = lp.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum then return end
+	local has = MX.hasItem
+	local parent = pp.Parent
+	local pn, gp = parent.Name, parent.Parent
+
+	local pItem = has(pn)
+	if pItem and pItem:GetAttribute("Durability") and pItem:GetAttribute("DurabilityMax")
+		and pItem:GetAttribute("Durability") >= pItem:GetAttribute("DurabilityMax") then return end
+
+	local lockNames = { UnlockPrompt = true, SkullPrompt = true, LockPrompt = true, ThingToEnable = true, FusesPrompt = true }
+	local isLock = lockNames[pp.Name] or parent:GetAttribute("Locked") == true
+		or (gp and gp.Name == "Locker_Small_Locked" and pp.Name == "ActivateEventPrompt")
+	if isLock then
+		local hasKey = false
+		for _, k in ipairs({ "Key", "GeneratorFuse", "KeyBackdoor", "KeyElectrical", "KeyIron", "Lockpick", "SkeletonKey", "Shears", "Multitool" }) do
+			if has(k) then hasKey = true break end
+		end
+		if not hasKey then return end
+	end
+	if (pn == "CuttableVines" or pn == "Chest_Vine" or pn == "Cellar") and not has("Shears") and not has("Multitool") then return end
+	if pn == "SkullLock" and not has("SkeletonKey") then return end
+	if (pn == "Lock1" or pn == "Lock2") and not has("Lockpick") and not has("Multitool") then return end
+	if has("Shears") and isLock and pn ~= "CuttableVines" and pn ~= "Chest_Vine" and pn ~= "Cellar" then return end
+	if (pn == "KeyObtain" and (has("Key") or has("KeyBackdoor"))) or (pn == "ElectricalKeyObtain" and has("KeyElectrical")) then return end
+
+	local drops = workspace:FindFirstChild("Drops")
+	if drops and pp:IsDescendantOf(drops) then return end
+	if pn == "TrackLever" then return end
+	if pp.Name == "ActivateEventPrompt" and (pp.ActionText == "Close" or pn == "ElevatorBreaker" or (gp and gp.Name == "IndustrialGate")) then return end
+	if pp.Name == "ActivateEventPrompt" and (pn == "Padlock" or pn == "MinesAnchor") then return end
+	if pn == "LeverForGate" and pp:GetAttribute("Interactions") then return end
+	if gp and (gp.Name == "DoorFake" or gp.Name == "FakeDoor") then return end
+	if pp:GetAttribute("AutoInteractIgnore") then return end
+
+	if pn == "Bandage" then
+		local bp = has("BandagePack")
+		if hum.Health >= hum.MaxHealth and not bp then return end
+		if bp and MX.packFull(bp) then return end
+	end
+	if pn == "Battery" then
+		local tool, bp = char:FindFirstChildOfClass("Tool"), has("BatteryPack")
+		if not tool and not bp then return end
+		if tool and tool:GetAttribute("LightSource") then
+			if tool:GetAttribute("Durability") and tool:GetAttribute("DurabilityMax")
+				and tool:GetAttribute("Durability") > tool:GetAttribute("DurabilityMax") then return end
+		elseif not bp then return end
+		if bp and MX.packFull(bp) then return end
+	end
+	if (pn == "LibraryHintPaper" or pn == "PickupItem") and (has("LibraryHintPaper") or has("LibraryHintPaperHard")) then return end
+	if pn == "AlarmClock" and has("AlarmClock") then return end
+	if pn == "KeyObtainFake" or pn == "TithingPlate" then return end
+
+	MX.ai.last[pp] = os.clock()
+	pcall(fireproximityprompt, pp)
+end
+
+MX.setAutoInteract = function(on)
+	local ai = MX.ai
+	if ai.conn then ai.conn:Disconnect() ai.conn = nil end
+	if ai.added then ai.added:Disconnect() ai.added = nil end
+	ai.prompts = {}
+	if not on then return end
+	if not fireproximityprompt then
+		setDebug("Tự tương tác: executor không có fireproximityprompt")
+		if toast then toast("Tự tương tác cần fireproximityprompt", Color3.fromRGB(170, 30, 30)) end
+		return
+	end
+	for _, d in ipairs(workspace:GetDescendants()) do
+		if d:IsA("ProximityPrompt") then ai.prompts[d] = true end
+	end
+	ai.added = workspace.DescendantAdded:Connect(function(d)
+		if d:IsA("ProximityPrompt") then ai.prompts[d] = true end
+	end)
+	local acc = 0
+	ai.conn = RunService.Heartbeat:Connect(function(dt)
+		acc += dt
+		if acc < 0.1 then return end
+		acc = 0
+		if not lp.Character then return end
+		local room = tonumber(lp:GetAttribute("CurrentRoom"))
+		for pp in pairs(ai.prompts) do
+			if not pp.Parent then
+				ai.prompts[pp] = nil
+			else
+				local pr = pp:GetAttribute("ParentRoom")
+				if not (pr and room and tonumber(pr) ~= room) then
+					local par, dist = pp.Parent, nil
+					if par:IsA("BasePart") then
+						dist = lp:DistanceFromCharacter(par.Position)
+					elseif par:IsA("Model") and par.PrimaryPart then
+						dist = lp:DistanceFromCharacter(par.PrimaryPart.Position)
+					end
+					if dist and dist <= pp.MaxActivationDistance
+						and (pp.Enabled or pp.Name == "LongPushPrompt" or pp.Name == "BigPropPrompt") then
+						task.spawn(MX.trigger, pp)
+					end
+				end
+			end
+		end
+	end)
+	setDebug("Tự tương tác: bật")
+end
+
+-- ===== Tương tác nhanh: mọi nút chỉ cần bấm, không phải giữ =====
+MX.ip = { prompts = {} }
+MX.instantApply = function(pp, on)
+	local old = pp:GetAttribute("HoldDuration_Old")
+	if old == nil then
+		old = pp.HoldDuration
+		pp:SetAttribute("HoldDuration_Old", old)
+	end
+	pp.HoldDuration = on and 0 or old
+end
+MX.setInstant = function(on)
+	local ip = MX.ip
+	if ip.added then ip.added:Disconnect() ip.added = nil end
+	for pp in pairs(ip.prompts) do
+		if pp.Parent then pcall(MX.instantApply, pp, false) end
+	end
+	ip.prompts = {}
+	if not on then return end
+	for _, d in ipairs(workspace:GetDescendants()) do
+		if d:IsA("ProximityPrompt") then
+			ip.prompts[d] = true
+			pcall(MX.instantApply, d, true)
+		end
+	end
+	ip.added = workspace.DescendantAdded:Connect(function(d)
+		if d:IsA("ProximityPrompt") then
+			ip.prompts[d] = true
+			pcall(MX.instantApply, d, true)
+		end
+	end)
+	setDebug("Tương tác nhanh: bật")
+end
+
+
 list = pageMain
 addToggle("Auto chạy Seek", "AutoSeek", setAutoSeek)
 addToggle("Hiện mã cửa 50", "AutoCode", setAutoCode)
@@ -2903,53 +3585,30 @@ addToggle("Auto trốn tủ Rush/Ambush", "AntiDanger", setAnti)
 
 addToggle("Auto nhặt đồ", "AutoPickup", setPickup)
 addToggle("Mở cửa nhanh", "FastDoor", setFastDoor)
+addToggle("Mở cửa từ xa", "DoorReach", MX.setDoorReach)
+MX.addSlider("Tầm mở cửa", function() return MX.dr.dist end, function(v) MX.dr.dist = v end, 1, 75, 1)
+addToggle("Tự tương tác", "AutoInteract", MX.setAutoInteract)
+addToggle("Tương tác nhanh", "InstantPrompts", MX.setInstant)
 addToggle("Anti Screech/Halt/Eyes", "AntiEnt", setAntiEntities)
 addToggle("Thông báo nguy hiểm", "Notify", setNotify)
 list = pageTools
 addToggle("Speed", "Speed", setSpeed)
 
--- chỉnh tốc độ
-do
-	order += 1
-	local row = Instance.new("Frame", list)
-	row.LayoutOrder = order
-	row.Size = UDim2.new(1, 0, 0, 34)
-	row.BackgroundTransparency = 1
-	local function btn(txt, x)
-		local b = Instance.new("TextButton", row)
-		b.Size = UDim2.new(0, 40, 1, 0)
-		b.Position = UDim2.new(x, x == 0 and 0 or -40, 0, 0)
-		b.Text = txt
-		b.BackgroundColor3 = Color3.fromRGB(50, 50, 60)
-		b.TextColor3 = Color3.new(1, 1, 1)
-		b.Font = Enum.Font.GothamBold
-		b.TextSize = 18
-		Instance.new("UICorner", b)
-		return b
-	end
-	local minus, plus = btn("-", 0), btn("+", 1)
-	local lbl = Instance.new("TextLabel", row)
-	lbl.Size = UDim2.new(1, -90, 1, 0)
-	lbl.Position = UDim2.fromOffset(45, 0)
-	lbl.BackgroundTransparency = 1
-	lbl.TextColor3 = Color3.new(1, 1, 1)
-	lbl.Font = Enum.Font.Gotham
-	lbl.TextSize = 14
-	local function upd() lbl.Text = "Speed: " .. speedValue end
-	upd()
-	minus.MouseButton1Click:Connect(function() speedValue = math.max(16, speedValue - 1) upd() end)
-	plus.MouseButton1Click:Connect(function() speedValue = math.min(28, speedValue + 1) upd() end)
-end
+-- chỉnh tốc độ (kéo thanh, 1-60 như main_doors)
+MX.addSlider("Tốc độ", function() return speedValue end, function(v) speedValue = v end, 1, 60, 1)
 
 -- Floor 2 (The Mines): các ESP nằm ở tab ESP, còn lại ở tab Mines
 list = pageEsp
 addToggle("Anchor/Antenna ESP", "MineESP", setMineESP)
 addToggle("Giggle ESP", "GiggleESP", setGiggleESP)
 addToggle("Grumble ESP", "GrumbleESP", MX.setGrumble)
+addToggle("Đường Seek", "SeekPath", MX.setSeekPath)
+addToggle("Đường Eyestalk", "EyePath", MX.setEyePath)
 list = pageMines
 addToggle("Anti Giggle/Gloombat", "AntiMine", setAntiMine)
 addToggle("Auto chạy Seek", "AutoSeekMines", setAutoSeek)
 addToggle("Auto giải mã khi Anchor", "AnchorPress", MX.setAnchorPress)
+addToggle("Tự lái Minecart", "AutoMinecart", MX.setMinecart)
 list = pageTools
 addToggle("Góc nhìn thứ 3", "ThirdPerson", MX.setThird)
 addToggle("No Fall ", "NoFall", MX.setNoFall)
