@@ -2221,14 +2221,13 @@ end
 -- Đồng thời không bị ngã/ragdoll; nếu lỡ rơi sâu quá NOFALL_DEPTH thì kéo về chỗ đứng cũ.
 MX.NOFALL_STEP = 3   -- nền cách chân quá số studs này coi như là hố
 MX.NOFALL_DEPTH = 14
-MX.NOFALL_HOVER = false -- false: rơi xuống đáp lên sàn ảo đúng độ cao nền (true: lơ lửng tại độ cao đang nhảy, dễ lệch độ cao so với nền)
+MX.NOFALL_HOVER = true -- true: nhảy/rời đất tới độ cao nào thì đứng lơ lửng NGUYÊN độ cao đó (nhảy thêm không có tác dụng gì); tắt No Fall thì rơi bình thường lại ngay
 MX.NOFALL_HOLE = 25  -- dưới chân có nền thật trong số studs này thì KHÔNG coi là hố (cho rơi bình thường)
 MX.noFallConn = nil
 MX.noFallPart = nil
 MX.setNoFall = function(on)
 	if MX.noFallConn then MX.noFallConn:Disconnect() MX.noFallConn = nil end
 	if MX.noFallPart then pcall(function() MX.noFallPart:Destroy() end) MX.noFallPart = nil end
-	if MX.noFallJump then MX.noFallJump:Disconnect() MX.noFallJump = nil end
 	if MX.noFallForce then pcall(function() MX.noFallForce:Destroy() end) MX.noFallForce = nil end
 	local function states(enable)
 		local h = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
@@ -2251,8 +2250,8 @@ MX.setNoFall = function(on)
 	plat.Size = Vector3.new(60, 4, 60) -- dày 4 studs để chạy nhanh/speed boost cũng không xuyên qua
 	MX.noFallPart = plat
 
-	-- lơ lửng: lực nâng triệt tiêu trọng lực khi đang ở trên không và không đi lên (nhảy lên tới đỉnh thì đứng yên ở đó)
-	local UIS = game:GetService("UserInputService")
+	-- lơ lửng: lực nâng triệt tiêu trọng lực ngay khi đang ở trên không và không còn đi lên nữa (đứng yên tại độ cao đó).
+	-- Không còn can thiệp vào phím nhảy: bấm nhảy thêm lúc đang lơ lửng không có tác dụng gì (không bay cao hơn được nữa).
 	local att, force
 	local function ensureForce(root)
 		if force and force.Parent and att and att.Parent == root then return end
@@ -2270,17 +2269,6 @@ MX.setNoFall = function(on)
 		force.Parent = root
 		MX.noFallForce = force
 	end
-	-- nhảy tiếp khi đang lơ lửng để bay lên cao hơn
-	MX.noFallJump = UIS.JumpRequest:Connect(function()
-		if not MX.NOFALL_HOVER then return end
-		local char = lp.Character
-		local root = char and char:FindFirstChild("HumanoidRootPart")
-		local h = char and char:FindFirstChildOfClass("Humanoid")
-		if root and h and h.Health > 0 and h.FloorMaterial == Enum.Material.Air then
-			local v = root.AssemblyLinearVelocity
-			root.AssemblyLinearVelocity = Vector3.new(v.X, math.max(h.JumpPower, 50), v.Z)
-		end
-	end)
 
 	-- Sàn "thật" = phần ANCHORED có va chạm. Mảnh gỗ/thùng trôi nổi (không anchored) bị bỏ qua vì chúng trôi/rơi theo,
 	-- nếu lấy làm mốc thì sàn vô hình sẽ tụt theo và bạn rơi xuống hố đen như trong video.
@@ -3728,15 +3716,14 @@ end
 
 list = pageMain
 addToggle("Hiện mã cửa 50", "AutoCode", setAutoCode)
+addToggle("Anti Screech/Halt/Eyes", "AntiEnt", setAntiEntities)
+addToggle("Anti Snare", "ASnare", function() MX.antiScan("ASnare") end)
 list = MX.pageAnti
 addToggle("Anti Dupe", "ADupe", function() MX.antiScan("ADupe") end)
-addToggle("Anti Gloombat", "AGloom", function() MX.antiScan("AGloom") end)
 addToggle("Anti Killbricks", "AKill", function() MX.antiScan("AKill") end)
-addToggle("Anti Snare", "ASnare", function() MX.antiScan("ASnare") end)
 addToggle("Anti Vacuum", "AVac", function() MX.antiScan("AVac") end)
 addToggle("Anti Banana", "ABanana", function() MX.antiScan("ABanana") end)
 addToggle("Anti Jeff", "AJeff", function() MX.antiScan("AJeff") end)
-addToggle("Anti Screech/Halt/Eyes", "AntiEnt", setAntiEntities)
 addToggle("Anti A-90/Surge", "AA90", function(on) MX.swapRemotes({ "A90", "Surge" }, on) end)
 list = pageMain
 addToggle("Tự mở khoá thư viện", "AutoLib", MX.setAutoLib)
@@ -3757,6 +3744,7 @@ MX.addSlider("Tốc độ", function() return speedValue end, MX.setSpeedValue, 
 list = pageMines
 addToggle("Bỏ chướng ngại (Seek)", "ASeekObs", MX.setSeekObstacle)
 addToggle("Anti Giggle", "AGiggle", function() MX.antiScan("AGiggle") end)
+addToggle("Anti Gloombat", "AGloom", function() MX.antiScan("AGloom") end)
 addToggle("Anchor/Antenna ESP", "MineESP", setMineESP)
 addToggle("Giggle ESP", "GiggleESP", setGiggleESP)
 addToggle("Grumble ESP", "GrumbleESP", MX.setGrumble)
