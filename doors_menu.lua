@@ -19,7 +19,7 @@ local DANGER_NAMES  = { RushMoving = true, AmbushMoving = true }
 local AFTER_GONE_AMBUSH = 7 -- Ambush quay lại nhiều lần, chờ lâu hơn sau khi nó biến mất
 
 --================= STATE =================--
-local S = { BrambleESP = false, WallPass = false, AMandrake = false, MonumentESP = false, VineLeverESP = false, Fullbright = false, DoorESP = false, KeyESP = false, AntiDanger = false, Speed = false, Seek = false, HideFirst = false, AntiEnt = false, LeverESP = false, BookESP = false, FigureESP = false, AutoCode = false, Notify = false, ItemESP = false, FuseESP = false, LowGfx = false, PlayerESP = false, FastDoor = false, AutoSeek = false, EntityESP = false, AntiMine = false, MineESP = false, MineAuto = false, GiggleESP = false, AutoSeekMines = false, GrumbleESP = false, ThirdPerson = false, AnchorPress = false, SeekPath = false, EyePath = false, AutoMinecart = false, AntiSeek = false, NoFall = false, JumpAll = false, WPCam = false }
+local S = { ASeekObs = false, BrambleESP = false, WallPass = false, AMandrake = false, MonumentESP = false, VineLeverESP = false, Fullbright = false, DoorESP = false, KeyESP = false, AntiDanger = false, Speed = false, Seek = false, HideFirst = false, AntiEnt = false, LeverESP = false, BookESP = false, FigureESP = false, AutoCode = false, Notify = false, ItemESP = false, FuseESP = false, LowGfx = false, PlayerESP = false, FastDoor = false, AutoSeek = false, EntityESP = false, AntiMine = false, MineESP = false, MineAuto = false, GiggleESP = false, AutoSeekMines = false, GrumbleESP = false, ThirdPerson = false, AnchorPress = false, SeekPath = false, EyePath = false, AutoMinecart = false, AntiSeek = false, NoFall = false, JumpAll = false, WPCam = false }
 local MX = { keys = setmetatable({}, { __mode = "k" }), cd = setmetatable({}, { __mode = "k" }) }
 -- Số cửa thật: tầng 2 (The Mines) đánh số phòng lại từ đầu nên tên phòng chỉ là 0,1,2... trong khi cửa hiển thị là 100,101,...
 MX.floorOffset = function()
@@ -3684,6 +3684,14 @@ MX.setAutoInteract = function(on)
 	setDebug("Tự tương tác: bật")
 end
 
+-- ===== Nhặt đồ nhanh: gộp Mở cửa nhanh + Mở cửa từ xa + Tự tương tác + Tương tác nhanh thành 1 nút =====
+MX.setQuickPickup = function(on)
+	setFastDoor(on)
+	MX.setDoorReach(on)
+	MX.setAutoInteract(on)
+	MX.setInstant(on)
+end
+
 -- ===== Tương tác nhanh: mọi nút chỉ cần bấm, không phải giữ =====
 MX.ip = { prompts = {} }
 MX.instantApply = function(pp, on)
@@ -3736,11 +3744,8 @@ MX.addSlider("Cự ly mở khoá", function() return MX.libDist end, function(v)
 addToggle("Tự giải cầu giao", "AutoBreaker", MX.setAutoBreaker)
 addToggle("Auto Minigame (beta)", "AutoMini", MX.setAutoMini)
 
-addToggle("Mở cửa nhanh", "FastDoor", setFastDoor)
-addToggle("Mở cửa từ xa", "DoorReach", MX.setDoorReach)
+addToggle("Nhặt đồ nhanh", "QuickPickup", MX.setQuickPickup)
 MX.addSlider("Tầm mở cửa", function() return MX.dr.dist end, function(v) MX.dr.dist = v end, 1, 75, 1)
-addToggle("Tự tương tác", "AutoInteract", MX.setAutoInteract)
-addToggle("Tương tác nhanh", "InstantPrompts", MX.setInstant)
 addToggle("Thông báo nguy hiểm", "Notify", setNotify)
 list = pageTools
 addToggle("Speed", "Speed", setSpeed)
@@ -3750,6 +3755,7 @@ MX.addSlider("Tốc độ", function() return speedValue end, MX.setSpeedValue, 
 
 
 list = pageMines
+addToggle("Bỏ chướng ngại (Seek)", "ASeekObs", MX.setSeekObstacle)
 addToggle("Anti Giggle", "AGiggle", function() MX.antiScan("AGiggle") end)
 addToggle("Anchor/Antenna ESP", "MineESP", setMineESP)
 addToggle("Giggle ESP", "GiggleESP", setGiggleESP)
@@ -3759,6 +3765,75 @@ addToggle("Tự lái xe mỏ", "AutoMinecart", MX.setMinecart)
 list = pageTools
 addToggle("Góc nhìn thứ 3", "ThirdPerson", MX.setThird)
 addToggle("Ẩn xe mỏ", "CartGhost", MX.setCart)
+
+
+--================= BỎ CHƯỚNG NGẠI (Seek, port từ main_doors, The Mines) =================--
+-- Khi Seek đuổi trong The Mines, có vài vật cản chặn đường: cánh tay/chân đèn chùm (Seek_Arm, ChandelierObstruction),
+-- dòng nước chắn lối (SeekFloodline), và lan can chắn giữa cầu (Bridge/PlayerBarrier). Bật nút này để đi xuyên qua.
+do
+	local obstr, planks, floodConns, plankBuilt = {}, {}, setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
+
+	local function applyPart(p, on)
+		if p.Name == "SeekFloodline" then
+			p.CanCollide = on
+		else
+			p.CanTouch = not on
+		end
+	end
+
+	local function watch(m)
+		local nm = m.Name
+		if nm == "Seek_Arm" or nm == "ChandelierObstruction" then
+			for _, p in ipairs(m:GetDescendants()) do
+				if p:IsA("BasePart") then
+					obstr[#obstr + 1] = p
+					pcall(applyPart, p, S.ASeekObs == true)
+				end
+			end
+		elseif nm == "SeekFloodline" and m:IsA("BasePart") then
+			obstr[#obstr + 1] = m
+			pcall(applyPart, m, S.ASeekObs == true)
+			if not floodConns[m] then
+				floodConns[m] = m:GetPropertyChangedSignal("CanCollide"):Connect(function()
+					local want = S.ASeekObs == true
+					if m.CanCollide ~= want then m.CanCollide = want end
+				end)
+			end
+		elseif nm == "Bridge" and not plankBuilt[m] then
+			-- cầu có lan can (PlayerBarrier) chắn giữa đường: dựng thêm 1 tấm vô hình để đi qua thẳng
+			plankBuilt[m] = true
+			task.spawn(function()
+				for _, child in ipairs(m:GetChildren()) do
+					if child.Name == "PlayerBarrier" and child:IsA("BasePart") and math.abs(child.Size.Y - 2.75) < 0.01
+						and (math.abs(child.Rotation.X) < 0.5 or math.abs(math.abs(child.Rotation.X) - 180) < 0.5) then
+						local nb = child:Clone()
+						nb.CFrame = nb.CFrame * CFrame.new(0, 0, -5)
+						nb.Name = "SeekBridgePlank"
+						nb.Size = Vector3.new(nb.Size.X, nb.Size.Y, 11)
+						nb.Material = Enum.Material.ForceField
+						nb.Color = Color3.fromRGB(0, 255, 255)
+						nb.CanCollide = S.ASeekObs == true
+						nb.Transparency = S.ASeekObs and 0 or 1
+						nb.Parent = m
+						planks[#planks + 1] = nb
+					end
+					task.wait()
+				end
+			end)
+		end
+	end
+
+	MX.setSeekObstacle = function(on)
+		for _, p in ipairs(obstr) do if p.Parent then pcall(applyPart, p, on) end end
+		for _, p in ipairs(planks) do if p.Parent then p.CanCollide = on; p.Transparency = on and 0 or 1 end end
+	end
+
+	if rooms then
+		for _, d in ipairs(rooms:GetDescendants()) do pcall(watch, d) end
+		rooms.DescendantAdded:Connect(function(d) pcall(watch, d) end)
+	end
+	workspace.DescendantAdded:Connect(function(d) pcall(watch, d) end)
+end
 
 --================= ANTI MANDRAKE + ESP MONUMENT + ESP CẦN GẠT CẮT DÂY LEO (The Outdoors) =================--
 -- Tên model/nút là đoán theo tên trong game; sai thì sửa trong các điều kiện tên bên dưới. Đặt trong do-end để không tốn slot local.
@@ -3988,7 +4063,7 @@ do
 				for _, pp in ipairs(plantPrompts) do
 					local par = pp.Parent
 					local pos = par and (par:IsA("BasePart") and par.Position or (par:IsA("Model") and par:GetPivot().Position))
-					if pos and (pos - root.Position).Magnitude <= 30 and pp.Parent and pp.Enabled then fire(pp) end
+					if pos and (pos - root.Position).Magnitude <= 75 and pp.Parent and pp.Enabled then fire(pp) end
 				end
 			end
 			task.wait(0.4)
