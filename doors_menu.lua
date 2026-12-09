@@ -19,7 +19,7 @@ local DANGER_NAMES  = { RushMoving = true, AmbushMoving = true }
 local AFTER_GONE_AMBUSH = 7 -- Ambush quay lại nhiều lần, chờ lâu hơn sau khi nó biến mất
 
 --================= STATE =================--
-local S = { XSurge = false, ASeekObs = false, BrambleESP = false, WallPass = false, AMandrake = false, MonumentESP = false, VineLeverESP = false, Fullbright = false, DoorESP = false, KeyESP = false, AntiDanger = false, Speed = false, Seek = false, HideFirst = false, AntiEnt = false, LeverESP = false, BookESP = false, FigureESP = false, AutoCode = false, Notify = false, ItemESP = false, FuseESP = false, LowGfx = false, PlayerESP = false, FastDoor = false, AutoSeek = false, EntityESP = false, AntiMine = false, MineESP = false, MineAuto = false, GiggleESP = false, AutoSeekMines = false, GrumbleESP = false, ThirdPerson = false, AnchorPress = false, SeekPath = false, EyePath = false, AutoMinecart = false, AntiSeek = false, NoFall = false, JumpAll = false, WPCam = false }
+local S = { AutoVine = false, XSurge = false, ASeekObs = false, BrambleESP = false, WallPass = false, AMandrake = false, MonumentESP = false, VineLeverESP = false, Fullbright = false, DoorESP = false, KeyESP = false, AntiDanger = false, Speed = false, Seek = false, HideFirst = false, AntiEnt = false, LeverESP = false, BookESP = false, FigureESP = false, AutoCode = false, Notify = false, ItemESP = false, FuseESP = false, LowGfx = false, PlayerESP = false, FastDoor = false, AutoSeek = false, EntityESP = false, AntiMine = false, MineESP = false, MineAuto = false, GiggleESP = false, AutoSeekMines = false, GrumbleESP = false, ThirdPerson = false, AnchorPress = false, SeekPath = false, EyePath = false, AutoMinecart = false, AntiSeek = false, NoFall = false, JumpAll = false, WPCam = false }
 local MX = { keys = setmetatable({}, { __mode = "k" }), cd = setmetatable({}, { __mode = "k" }) }
 -- Số cửa thật: tầng 2 (The Mines) đánh số phòng lại từ đầu nên tên phòng chỉ là 0,1,2... trong khi cửa hiển thị là 100,101,...
 MX.floorOffset = function()
@@ -3975,6 +3975,82 @@ do
 			end
 		end
 	end
+	-- ---------- Tự động cắt dây leo (tự bay tới từng cần gạt rồi kéo luôn, không cần đi bộ lại gần) ----------
+	local function findCuttableLevers()
+		local guil, levers = {}, {}
+		eachCandidate(function(d)
+			if not (d:IsA("Model") or d:IsA("BasePart")) then return end
+			local n = d.Name:lower()
+			if n:find("guillotine", 1, true) then
+				local pos = d:IsA("Model") and d:GetPivot().Position or d.Position
+				guil[#guil + 1] = pos
+			elseif n:find("lever", 1, true) and d.Name ~= "LeverForGate" and not isUsed(d) and hasEnabledPrompt(d) then
+				levers[#levers + 1] = d
+			end
+		end)
+		local out = {}
+		for _, d in ipairs(levers) do
+			local ok = false
+			local o = d
+			for _ = 1, 5 do
+				if not o or o == workspace then break end
+				local ln = o.Name:lower()
+				if ln:find("vine", 1, true) or ln:find("guillotine", 1, true) or ln:find("cut", 1, true) then ok = true break end
+				o = o.Parent
+			end
+			if not ok then
+				local pos = d:IsA("Model") and d:GetPivot().Position or d.Position
+				for _, g in ipairs(guil) do
+					if (g - pos).Magnitude <= 40 then ok = true break end
+				end
+			end
+			if ok then out[#out + 1] = d end
+		end
+		return out
+	end
+	MX.autoVineRunning = false
+	MX.setAutoVine = function(on)
+		if not on then return end
+		if MX.autoVineRunning then return end -- đang có 1 vòng chạy rồi, không chạy chồng thêm
+		MX.autoVineRunning = true
+		task.spawn(function()
+			while S.AutoVine do
+				local char = lp.Character
+				local root = char and char:FindFirstChild("HumanoidRootPart")
+				local hum = char and char:FindFirstChildOfClass("Humanoid")
+				if not root or not hum or hum.Health <= 0 then
+					task.wait(1)
+				else
+					local levers = findCuttableLevers()
+					local best, bestPos, bestD
+					for _, d in ipairs(levers) do
+						local pos = d:IsA("Model") and d:GetPivot().Position or d.Position
+						local dist = (pos - root.Position).Magnitude
+						if not bestD or dist < bestD then best, bestPos, bestD = d, pos, dist end
+					end
+					if best then
+						-- bay thẳng tới, đứng cách 4 studs quay mặt vào cần gạt rồi kéo luôn
+						local dir = root.Position - bestPos
+						if dir.Magnitude < 0.5 then dir = Vector3.new(0, 0, 1) end
+						local standAt = bestPos + dir.Unit * 4 + Vector3.new(0, 3, 0)
+						pcall(function()
+							root.AssemblyLinearVelocity = Vector3.zero
+							root.CFrame = CFrame.new(standAt, bestPos)
+						end)
+						task.wait(0.25)
+						for _, pp in ipairs(best:GetDescendants()) do
+							if pp:IsA("ProximityPrompt") and pp.Enabled then fire(pp) end
+						end
+						task.wait(0.5)
+					else
+						task.wait(1)
+					end
+				end
+			end
+			MX.autoVineRunning = false
+		end)
+	end
+
 	MX.setVineLever = function(on)
 		if vineLoop then vineLoop:Disconnect() vineLoop = nil end
 		if not on then clearESP("vinelever") return end
@@ -4088,6 +4164,7 @@ list = MX.pageOut
 addToggle("Anti Mandrake (nhặt + trồng lại)", "AMandrake", function() MX.antiScan("AMandrake") end)
 addToggle("Monument ESP", "MonumentESP", MX.setMonumentESP)
 addToggle("Cần gạt cắt dây leo ESP", "VineLeverESP", MX.setVineLever)
+addToggle("Tự động cắt dây leo", "AutoVine", MX.setAutoVine)
 addToggle("Bramble ESP", "BrambleESP", MX.setBrambleESP)
 addToggle("Đường Eyestalk", "EyePath", MX.setEyePath)
 addToggle("Anti Surge", "XSurge", function(on)
