@@ -1,4 +1,4 @@
-
+--// DOORS MENU (Delta X friendly) - Fullbright / Door ESP Box / Key ESP
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
@@ -19,7 +19,7 @@ local DANGER_NAMES  = { RushMoving = true, AmbushMoving = true }
 local AFTER_GONE_AMBUSH = 7 -- Ambush quay lại nhiều lần, chờ lâu hơn sau khi nó biến mất
 
 --================= STATE =================--
-local S = { ASeekObs = false, BrambleESP = false, WallPass = false, AMandrake = false, MonumentESP = false, VineLeverESP = false, Fullbright = false, DoorESP = false, KeyESP = false, AntiDanger = false, Speed = false, Seek = false, HideFirst = false, AntiEnt = false, LeverESP = false, BookESP = false, FigureESP = false, AutoCode = false, Notify = false, ItemESP = false, FuseESP = false, LowGfx = false, PlayerESP = false, FastDoor = false, AutoSeek = false, EntityESP = false, AntiMine = false, MineESP = false, MineAuto = false, GiggleESP = false, AutoSeekMines = false, GrumbleESP = false, ThirdPerson = false, AnchorPress = false, SeekPath = false, EyePath = false, AutoMinecart = false, AntiSeek = false, NoFall = false, JumpAll = false, WPCam = false }
+local S = { XSurge = false, ASeekObs = false, BrambleESP = false, WallPass = false, AMandrake = false, MonumentESP = false, VineLeverESP = false, Fullbright = false, DoorESP = false, KeyESP = false, AntiDanger = false, Speed = false, Seek = false, HideFirst = false, AntiEnt = false, LeverESP = false, BookESP = false, FigureESP = false, AutoCode = false, Notify = false, ItemESP = false, FuseESP = false, LowGfx = false, PlayerESP = false, FastDoor = false, AutoSeek = false, EntityESP = false, AntiMine = false, MineESP = false, MineAuto = false, GiggleESP = false, AutoSeekMines = false, GrumbleESP = false, ThirdPerson = false, AnchorPress = false, SeekPath = false, EyePath = false, AutoMinecart = false, AntiSeek = false, NoFall = false, JumpAll = false, WPCam = false }
 local MX = { keys = setmetatable({}, { __mode = "k" }), cd = setmetatable({}, { __mode = "k" }) }
 -- Số cửa thật: tầng 2 (The Mines) đánh số phòng lại từ đầu nên tên phòng chỉ là 0,1,2... trong khi cửa hiển thị là 100,101,...
 MX.floorOffset = function()
@@ -1220,7 +1220,8 @@ do
 		end
 	end
 	local function reapplyRemotes()
-		if S.AA90 then MX.swapRemotes({ "A90", "Surge" }, true) end
+		if S.AA90 then MX.swapRemotes({ "A90" }, true) end
+		if S.XSurge then MX.swapRemotes({ "Surge" }, true) end
 	end
 	local healConn
 	local function hookHeal(char)
@@ -1232,7 +1233,7 @@ do
 			if nh >= last then last = nh return end
 			local d = last - nh
 			last = nh
-			local th = S.AA90 and 5 or 0
+			local th = (S.AA90 or S.XSurge) and 5 or 0
 			if th > 0 and d <= th and hum.Health + d <= hum.MaxHealth then hum.Health = hum.Health + d end
 		end)
 	end
@@ -3717,14 +3718,14 @@ end
 list = pageMain
 addToggle("Hiện mã cửa 50", "AutoCode", setAutoCode)
 addToggle("Anti Screech/Halt/Eyes", "AntiEnt", setAntiEntities)
-addToggle("Anti Gai", "ASnare", function() MX.antiScan("ASnare") end)
+addToggle("Anti Snare", "ASnare", function() MX.antiScan("ASnare") end)
 list = MX.pageAnti
 addToggle("Anti Dupe", "ADupe", function() MX.antiScan("ADupe") end)
 addToggle("Anti Killbricks", "AKill", function() MX.antiScan("AKill") end)
 addToggle("Anti Vacuum", "AVac", function() MX.antiScan("AVac") end)
 addToggle("Anti Banana", "ABanana", function() MX.antiScan("ABanana") end)
 addToggle("Anti Jeff", "AJeff", function() MX.antiScan("AJeff") end)
-addToggle("Anti A-90/Surge", "AA90", function(on) MX.swapRemotes({ "A90", "Surge" }, on) end)
+addToggle("Anti A-90", "AA90", function(on) MX.swapRemotes({ "A90" }, on) end)
 list = pageMain
 addToggle("Tự mở khoá thư viện", "AutoLib", MX.setAutoLib)
 MX.addSlider("Cự ly mở khoá", function() return MX.libDist end, function(v) MX.libDist = v end, 1, 50, 1)
@@ -4059,12 +4060,40 @@ do
 	end
 end
 
+-- Anti Surge (con "sấm sét" - hiệu ứng điện giật chớp đỏ khi dính Surge): tắt hẳn script vẽ hiệu ứng đó trên màn hình
+-- bằng cách đổi tên nó thành "..._Disabled" (y hệt cách main_doors làm), không phải né sát thương (đã có "Anti Surge (sát thương)" ngay dưới lo phần đó).
+MX.setXSurge = function(on)
+	local pg = lp:FindFirstChild("PlayerGui")
+	local ui = pg and pg:FindFirstChild("MainUI")
+	local mf = ui and ui:FindFirstChild("MainFrame")
+	local f = mf and (mf:FindFirstChild("SurgeVignette") or mf:FindFirstChild("SurgeVignette_Disabled"))
+	if f then f.Name = on and "SurgeVignette_Disabled" or "SurgeVignette" end
+end
+do
+	local function tryApply()
+		if S.XSurge then MX.setXSurge(true) end
+	end
+	task.spawn(function()
+		local pg = lp:FindFirstChild("PlayerGui") or lp:WaitForChild("PlayerGui", 30)
+		if not pg then return end
+		local ui = pg:FindFirstChild("MainUI") or pg:WaitForChild("MainUI", 30)
+		local mf = ui and (ui:FindFirstChild("MainFrame") or ui:WaitForChild("MainFrame", 30))
+		if mf then mf.ChildAdded:Connect(function(c) if c.Name == "SurgeVignette" then tryApply() end end) end
+		tryApply()
+	end)
+	lp.CharacterAdded:Connect(function() task.wait(1) tryApply() end)
+end
+
 list = MX.pageOut
 addToggle("Anti Mandrake (nhặt + trồng lại)", "AMandrake", function() MX.antiScan("AMandrake") end)
 addToggle("Monument ESP", "MonumentESP", MX.setMonumentESP)
 addToggle("Cần gạt cắt dây leo ESP", "VineLeverESP", MX.setVineLever)
 addToggle("Bramble ESP", "BrambleESP", MX.setBrambleESP)
 addToggle("Đường Eyestalk", "EyePath", MX.setEyePath)
+addToggle("Anti Surge", "XSurge", function(on)
+	MX.setXSurge(on)
+	MX.swapRemotes({ "Surge" }, on)
+end)
 
 --================= XUYÊN TƯỜNG (code lấy từ WallPass.lua) =================--
 -- Khi bật: tắt va chạm mọi part của nhân vật (kể cả Collision / CollisionCrouch), khoá độ cao và đẩy tới bằng BodyVelocity.
