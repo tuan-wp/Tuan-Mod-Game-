@@ -1,4 +1,4 @@
---// DOORS MENU (Delta X friendly) - Fullbright / Door ESP Box / Key ESP
+
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
@@ -3717,7 +3717,7 @@ end
 list = pageMain
 addToggle("Hiện mã cửa 50", "AutoCode", setAutoCode)
 addToggle("Anti Screech/Halt/Eyes", "AntiEnt", setAntiEntities)
-addToggle("Anti Snare", "ASnare", function() MX.antiScan("ASnare") end)
+addToggle("Anti Gai", "ASnare", function() MX.antiScan("ASnare") end)
 list = MX.pageAnti
 addToggle("Anti Dupe", "ADupe", function() MX.antiScan("ADupe") end)
 addToggle("Anti Killbricks", "AKill", function() MX.antiScan("AKill") end)
@@ -4020,8 +4020,7 @@ do
 	local solving = setmetatable({}, { __mode = "k" })
 	function MX.mandrakeSolve(o)
 		if solving[o] then return end
-		solving[o] = true
-		pcall(toast, "Anti Mandrake: có Mandrake, đang nhặt và trồng lại...", Color3.fromRGB(190, 130, 20))
+		solving[o] = true -- bỏ thông báo popup mỗi lần gặp Mandrake (gặp nhiều cây liên tiếp sẽ hiện liên tục, rất khó chịu); script vẫn tự nhặt + trồng lại như cũ, chỉ là im lặng
 		local t0, plantPrompts, lastScan = os.clock(), {}, 0
 		while S.AMandrake and o.Parent and os.clock() - t0 < 25 do
 			-- tắt tiếng thét (chỉ ở máy bạn, không cứu được mạng)
