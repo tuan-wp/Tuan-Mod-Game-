@@ -3751,16 +3751,15 @@ addToggle("Giggle ESP", "GiggleESP", setGiggleESP)
 addToggle("Grumble ESP", "GrumbleESP", MX.setGrumble)
 addToggle("Đường Seek", "SeekPath", MX.setSeekPath)
 addToggle("Tự lái xe mỏ", "AutoMinecart", MX.setMinecart)
-addToggle("Tự động bơm nước (Dam)", "AutoDam", function(on) MX.setAutoDam(on) end)
 list = pageTools
 addToggle("Góc nhìn thứ 3", "ThirdPerson", MX.setThird)
 addToggle("Ẩn xe mỏ", "CartGhost", MX.setCart)
 
 
---================= TỰ ĐỘNG BƠM NƯỚC (Dam/Abysall, port từ AutoDamseek, The Mines) =================--
--- Đoạn hầm ngập nước trong The Mines (sau khi bị Seek): phải chạy tới từng máy bơm (WaterPump), kéo van
--- (ValvePrompt) cho tới khi máy báo xong (thuộc tính Abysall_Completed = true) thì nước mới rút. Bật nút này
--- để tự dịch chuyển tới từng máy bơm còn lại và tự kéo van, không cần tự chạy đi tìm.
+--================= TỰ HOÀN THÀNH DAM SEEK (lấy từ AutoDamseek của clone, The Mines) =================--
+-- Đoạn hầm ngập nước sau Seek: tự dịch chuyển tới từng máy bơm (WaterPump) còn lại, từ cao xuống thấp, và kéo van
+-- (ValvePrompt) cho tới khi máy báo xong (Abysall_Completed = true). Giống clone: bấm nút chạy 1 lần (tối đa 180s,
+-- mỗi máy tối đa 40s), có nút Dừng; dừng nếu chết/đổi nhân vật; nghỉ khi đang chiếu cutscene.
 do
 	local RS2 = game:GetService("ReplicatedStorage")
 	local function floorName()
@@ -3768,54 +3767,40 @@ do
 		local fl = gd and gd:FindFirstChild("Floor")
 		return fl and tostring(fl.Value) or ""
 	end
-	local function remotesFolder() return RS2:FindFirstChild("RemotesFolder") end
-
 	MX.damRunning, MX.damCancel = false, false
-	MX.setAutoDam = function(on)
-		if not on then
-			MX.damCancel = true
+	MX.runAutoDam = function()
+		if MX.damRunning or floorName() ~= "Mines" then
+			if floorName() ~= "Mines" then setDebug("Dam Seek: chỉ chạy được ở The Mines") end
 			return
 		end
-		if floorName() ~= "Mines" then
-			setDebug("Tự động bơm nước: chỉ chạy được ở The Mines")
-			return
-		end
-		if MX.damRunning then return end
 		MX.damRunning = true
 		MX.damCancel = false
+		setDebug("Dam Seek: đang chạy...")
 		task.spawn(function()
 			local startChar = lp.Character
 			local cutUntil = 0
-			local rf = remotesFolder()
+			local rf = RS2:FindFirstChild("RemotesFolder")
 			local cut = rf and rf:FindFirstChild("Cutscene")
-			local cutConn = cut and cut.OnClientEvent:Connect(function() cutUntil = os.clock() + 7 end)
-			local visited = setmetatable({}, { __mode = "k" })
-			local deadline = os.clock() + 180
+			local cutConn = cut and cut.OnClientEvent:Connect(function() cutUntil = tick() + 7 end)
+			local visited = {}
+			local deadline = tick() + 180
 
 			local function aborted()
 				local char = lp.Character
 				local hum = char and char:FindFirstChildOfClass("Humanoid")
-				return MX.damCancel or not S.AutoDam or char ~= startChar or not hum
-					or hum.Health <= 0 or os.clock() > deadline
-			end
-			local function pumpPos(o)
-				local ok, pos = pcall(function()
-					if o:IsA("Model") then return (o.PrimaryPart and o.PrimaryPart.Position) or o:GetPivot().Position end
-					return o.Position
-				end)
-				if ok and pos and pos.Magnitude < 1e5 and pos.X == pos.X then return pos end
-				return nil
-			end
-			local function pumpCF(o)
-				if o:IsA("Model") then return o:GetPivot() end
-				return CFrame.new(o.Position)
+				return MX.damCancel or char ~= startChar or not hum or hum.Health <= 0 or tick() > deadline
 			end
 			local function nextPump()
-				local highest, obj = -math.huge, nil
+				local highest, obj = -69420, nil
 				for _, o in ipairs(workspace:GetDescendants()) do
-					if o.Name == "WaterPump" and not visited[o] and o:GetAttribute("Abysall_Completed") ~= true then
-						local pos = pumpPos(o)
-						if pos and pos.Y > highest then highest, obj = pos.Y, o end
+					if o.Name == "WaterPump" and o.Parent and not visited[o] and o:GetAttribute("Abysall_Completed") ~= true then
+						local ok, pos = pcall(function()
+							if o:IsA("Model") then return (o.PrimaryPart and o.PrimaryPart.Position) or o:GetPivot().Position end
+							return o.Position
+						end)
+						if ok and pos.X == pos.X and pos.Y == pos.Y and pos.Z == pos.Z and pos.Magnitude < 1e5 and pos.Y > highest then
+							highest, obj = pos.Y, o
+						end
 					end
 				end
 				return obj
@@ -3826,16 +3811,13 @@ do
 					local pump = nextPump()
 					if not pump then break end
 					visited[pump] = true
-					local pumpStart = os.clock()
+					local pumpStart = tick()
 					while not aborted() and pump.Parent and pump:GetAttribute("Abysall_Completed") ~= true do
 						task.wait(0.1)
-						if os.clock() - pumpStart > 40 then break end
+						if tick() - pumpStart > 40 then break end
 						local char = lp.Character
-						if os.clock() < cutUntil or not char then continue end
-						pcall(function()
-							local root = char:FindFirstChild("HumanoidRootPart")
-							if root then root.CFrame = pumpCF(pump) end
-						end)
+						if tick() < cutUntil or not char then continue end
+						pcall(function() char:PivotTo(pump:GetPivot()) end)
 						local prompt = pump:FindFirstChild("ValvePrompt", true)
 						if prompt then pcall(fire, prompt) end
 					end
@@ -3845,8 +3827,10 @@ do
 
 			if cutConn then cutConn:Disconnect() end
 			MX.damRunning = false
+			setDebug("Dam Seek: đã dừng/xong")
 		end)
 	end
+	MX.cancelAutoDam = function() MX.damCancel = true end
 end
 
 --================= BỎ CHƯỚNG NGẠI (Seek, port từ main_doors, The Mines) =================--
@@ -4509,6 +4493,9 @@ do
 		b.MouseButton1Click:Connect(cb)
 	end
 
+	list = pageMines
+	addButton("Tự hoàn thành Dam Seek", function() MX.runAutoDam() end)
+	addButton("Dừng Dam Seek", function() MX.cancelAutoDam() end)
 	list = MX.pageSet
 	addToggle("Nút nổi No Fall", "NFBtn", function(on) nf.Visible = on end)
 	MX.reg.WallPass = MX.wpSet -- để Lưu/Tải cài đặt vẫn nhớ được trạng thái bật/tắt
