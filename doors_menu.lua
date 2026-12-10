@@ -1,4 +1,4 @@
---// DOORS MENU (Delta X friendly) - Fullbright / Door ESP Box / Key ESP
+
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
@@ -3501,7 +3501,7 @@ MX.addSlider = function(label, getFn, setFn, minV, maxV, step)
 	end)
 end
 
--- ===== Mở cửa từ xa: bắn ClientOpen của cửa khi đứng trong tầm (tối đa 75 studs) =====
+
 MX.dr = { dist = 75, cd = 1.5, doors = {} }
 MX.isDoorObj = function(o)
 	return o and o.Name == "Door" and o.Parent ~= nil and tonumber(o.Parent.Name) ~= nil
@@ -3673,7 +3673,7 @@ MX.setAutoInteract = function(on)
 	setDebug("Tự tương tác: bật")
 end
 
--- ===== Nhặt đồ nhanh: gộp Mở cửa nhanh + Mở cửa từ xa + Tự tương tác + Tương tác nhanh thành 1 nút =====
+
 MX.setQuickPickup = function(on)
 	setFastDoor(on)
 	MX.setDoorReach(on)
@@ -3681,7 +3681,7 @@ MX.setQuickPickup = function(on)
 	MX.setInstant(on)
 end
 
--- ===== Tương tác nhanh: mọi nút chỉ cần bấm, không phải giữ =====
+
 MX.ip = { prompts = {} }
 MX.instantApply = function(pp, on)
 	local old = pp:GetAttribute("HoldDuration_Old")
@@ -3718,7 +3718,7 @@ end
 list = pageMain
 addToggle("Hiện mã cửa 50", "AutoCode", setAutoCode)
 addToggle("Anti Screech/Halt/Eyes", "AntiEnt", setAntiEntities)
-addToggle("Anti Snare", "ASnare", function() MX.antiScan("ASnare") end)
+addToggle("Anti Gai", "ASnare", function() MX.antiScan("ASnare") end)
 list = MX.pageAnti
 addToggle("Anti Dupe", "ADupe", function() MX.antiScan("ADupe") end)
 addToggle("Anti Killbricks", "AKill", function() MX.antiScan("AKill") end)
@@ -3743,7 +3743,7 @@ MX.addSlider("Tốc độ", function() return speedValue end, MX.setSpeedValue, 
 
 
 list = pageMines
-addToggle("Bỏ chướng ngại (Seek)", "ASeekObs", MX.setSeekObstacle)
+addToggle("Kính ảo seek", "ASeekObs", MX.setSeekObstacle)
 addToggle("Anti Giggle", "AGiggle", function() MX.antiScan("AGiggle") end)
 addToggle("Anti Gloombat", "AGloom", function() MX.antiScan("AGloom") end)
 addToggle("Anchor/Antenna ESP", "MineESP", setMineESP)
@@ -3756,10 +3756,7 @@ addToggle("Góc nhìn thứ 3", "ThirdPerson", MX.setThird)
 addToggle("Ẩn xe mỏ", "CartGhost", MX.setCart)
 
 
---================= TỰ HOÀN THÀNH DAM SEEK (lấy từ AutoDamseek của clone, The Mines) =================--
--- Đoạn hầm ngập nước sau Seek: tự dịch chuyển tới từng máy bơm (WaterPump) còn lại, từ cao xuống thấp, và kéo van
--- (ValvePrompt) cho tới khi máy báo xong (Abysall_Completed = true). Giống clone: bấm nút chạy 1 lần (tối đa 180s,
--- mỗi máy tối đa 3s), có nút Dừng; dừng nếu chết/đổi nhân vật; nghỉ khi đang chiếu cutscene.
+
 do
 	local RS2 = game:GetService("ReplicatedStorage")
 	local function floorName()
@@ -3903,8 +3900,7 @@ do
 	workspace.DescendantAdded:Connect(function(d) pcall(watch, d) end)
 end
 
---================= ANTI MANDRAKE + ESP MONUMENT + ESP CẦN GẠT CẮT DÂY LEO (The Outdoors) =================--
--- Tên model/nút là đoán theo tên trong game; sai thì sửa trong các điều kiện tên bên dưới. Đặt trong do-end để không tốn slot local.
+
 do
 	local function newestRooms()
 		local out = {}
@@ -4061,12 +4057,10 @@ do
 		local acc = 0
 		vineLoop = RunService.Heartbeat:Connect(function(dt)
 			acc += dt
-			if acc >= 1 then acc = 0 scanVine() end -- 1 giây/lần để cần gạt vừa kéo xong biến mất nhanh
+			if acc >= 1 then acc = 0 scanVine() end 
 		end)
 	end
 
-	-- ---------- Bramble ESP (thực thể gai trong vườn The Outdoors) ----------
-	-- Quái cao, người phủ gai và dây leo, có bông hoa đỏ trên mặt, đi lang thang trong vườn. Nhận theo tên model chứa "bramble".
 	local brambleLoop, brambleAdded
 	local function considerBramble(d)
 		if espObjs[d] or not d:IsA("Model") then return end
@@ -4094,16 +4088,14 @@ do
 		end)
 	end
 
-	-- ---------- Anti Mandrake: nhặt Mandrake rồi trồng lại ----------
-	-- Mandrake nhổ mình lên, bay tới và thét; nghe thét đủ lâu là chết ngay, trừ khi bị trồng lại (hoặc đưa cho Groundskeeper).
-	-- Sát thương do server tính nên không chặn được từ máy bạn; script chỉ làm thay bước nhặt + trồng lại.
+
 	local solving = setmetatable({}, { __mode = "k" })
 	function MX.mandrakeSolve(o)
 		if solving[o] then return end
-		solving[o] = true -- bỏ thông báo popup mỗi lần gặp Mandrake (gặp nhiều cây liên tiếp sẽ hiện liên tục, rất khó chịu); script vẫn tự nhặt + trồng lại như cũ, chỉ là im lặng
+		solving[o] = true 
 		local t0, plantPrompts, lastScan = os.clock(), {}, 0
 		while S.AMandrake and o.Parent and os.clock() - t0 < 25 do
-			-- tắt tiếng thét (chỉ ở máy bạn, không cứu được mạng)
+			
 			for _, d in ipairs(o:GetDescendants()) do
 				if d:IsA("Sound") and d.Volume > 0 then d.Volume = 0 end
 			end
@@ -4111,7 +4103,7 @@ do
 			for _, d in ipairs(o:GetDescendants()) do
 				if d:IsA("ProximityPrompt") and d.Enabled then fire(d) end
 			end
-			-- trồng lại: nút có chữ "plant" hoặc nằm ở hố/vật tên mandrake, gần bạn (làm mới danh sách mỗi 2 giây)
+		
 			if os.clock() - lastScan > 2 then
 				lastScan = os.clock()
 				table.clear(plantPrompts)
@@ -4139,8 +4131,7 @@ do
 	end
 end
 
--- Anti Surge (con "sấm sét" - hiệu ứng điện giật chớp đỏ khi dính Surge): tắt hẳn script vẽ hiệu ứng đó trên màn hình
--- bằng cách đổi tên nó thành "..._Disabled" (y hệt cách main_doors làm), không phải né sát thương (đã có "Anti Surge (sát thương)" ngay dưới lo phần đó).
+
 MX.setXSurge = function(on)
 	local pg = lp:FindFirstChild("PlayerGui")
 	local ui = pg and pg:FindFirstChild("MainUI")
@@ -4164,7 +4155,7 @@ do
 end
 
 list = MX.pageOut
-addToggle("Anti Mandrake (nhặt + trồng lại)", "AMandrake", function() MX.antiScan("AMandrake") end)
+addToggle("Anti Mandrake ", "AMandrake", function() MX.antiScan("AMandrake") end)
 addToggle("Monument ESP", "MonumentESP", MX.setMonumentESP)
 addToggle("Cần gạt cắt dây leo ESP", "VineLeverESP", MX.setVineLever)
 addToggle("Bramble ESP", "BrambleESP", MX.setBrambleESP)
