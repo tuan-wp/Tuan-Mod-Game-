@@ -3759,7 +3759,7 @@ addToggle("Ẩn xe mỏ", "CartGhost", MX.setCart)
 --================= TỰ HOÀN THÀNH DAM SEEK (lấy từ AutoDamseek của clone, The Mines) =================--
 -- Đoạn hầm ngập nước sau Seek: tự dịch chuyển tới từng máy bơm (WaterPump) còn lại, từ cao xuống thấp, và kéo van
 -- (ValvePrompt) cho tới khi máy báo xong (Abysall_Completed = true). Giống clone: bấm nút chạy 1 lần (tối đa 180s,
--- mỗi máy tối đa 40s), có nút Dừng; dừng nếu chết/đổi nhân vật; nghỉ khi đang chiếu cutscene.
+-- mỗi máy tối đa 3s), có nút Dừng; dừng nếu chết/đổi nhân vật; nghỉ khi đang chiếu cutscene.
 do
 	local RS2 = game:GetService("ReplicatedStorage")
 	local function floorName()
@@ -3770,12 +3770,13 @@ do
 	MX.damRunning, MX.damCancel = false, false
 	MX.runAutoDam = function()
 		if MX.damRunning or floorName() ~= "Mines" then
-			if floorName() ~= "Mines" then setDebug("Dam Seek: chỉ chạy được ở The Mines") end
+			if floorName() ~= "Mines" then setDebug("Cửa 200: chỉ chạy được ở The Mines") end
+			if not MX.damRunning and S.AutoDam200 and MX.reg.AutoDam200 then MX.reg.AutoDam200(false) end
 			return
 		end
 		MX.damRunning = true
 		MX.damCancel = false
-		setDebug("Dam Seek: đang chạy...")
+		setDebug("Cửa 200: đang chạy...")
 		task.spawn(function()
 			local startChar = lp.Character
 			local cutUntil = 0
@@ -3814,7 +3815,7 @@ do
 					local pumpStart = tick()
 					while not aborted() and pump.Parent and pump:GetAttribute("Abysall_Completed") ~= true do
 						task.wait(0.1)
-						if tick() - pumpStart > 40 then break end
+						if tick() - pumpStart > 3 then break end
 						local char = lp.Character
 						if tick() < cutUntil or not char then continue end
 						pcall(function() char:PivotTo(pump:GetPivot()) end)
@@ -3827,7 +3828,8 @@ do
 
 			if cutConn then cutConn:Disconnect() end
 			MX.damRunning = false
-			setDebug("Dam Seek: đã dừng/xong")
+			setDebug("Cửa 200: đã dừng/xong")
+			if S.AutoDam200 and MX.reg.AutoDam200 then MX.reg.AutoDam200(false) end
 		end)
 	end
 	MX.cancelAutoDam = function() MX.damCancel = true end
@@ -4494,8 +4496,9 @@ do
 	end
 
 	list = pageMines
-	addButton("Tự hoàn thành Dam Seek", function() MX.runAutoDam() end)
-	addButton("Dừng Dam Seek", function() MX.cancelAutoDam() end)
+	addToggle("Tự hoàn thành cửa 200", "AutoDam200", function(on)
+		if on then MX.runAutoDam() else MX.cancelAutoDam() end
+	end)
 	list = MX.pageSet
 	addToggle("Nút nổi No Fall", "NFBtn", function(on) nf.Visible = on end)
 	MX.reg.WallPass = MX.wpSet -- để Lưu/Tải cài đặt vẫn nhớ được trạng thái bật/tắt
